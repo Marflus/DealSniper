@@ -39,8 +39,11 @@ def _summary(ad: Ad) -> dict[str, str]:
     """Les 5 informations d'une notification : titre, achat, revente (+ marge), panne, lien."""
     a = ad.analysis or {}
     buy = _eur(ad.price) + (f" + {_eur(ad.shipping)} port" if ad.shipping else "")
+    fees = (a.get("cout_reel") or 0) - (ad.price or 0) - (ad.shipping or 0)
     if ad.price_mode == "enchere":
         buy += " (enchère en cours)"
+    elif ad.price is not None and fees >= 1:  # Vinted, leboncoin livré : la marge annoncée en tient compte
+        buy += f" (≈ {a['cout_reel']:.0f} € frais et port compris)"
     margin = a.get("marge_nette_estimee")
     margin_txt = f"{'+' if (margin or 0) >= 0 else ''}{_eur(margin)}" if margin is not None else "?"
     fault = a.get("panne_probable") or "?"

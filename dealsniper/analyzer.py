@@ -270,7 +270,7 @@ def make_realistic(analysis: dict[str, Any], ad: Ad, haircut: float = 0.9,
             score = _raised_score(score, ratio)
     return {**analysis, "valeur_revente_estimee": resale, "marge_nette_estimee": margin,
             "score_rentabilite": score, "score_ia": ai_score, "valeur_typique": round(typical, 2), "achat_max": limit,
-            "valeur_revente_ia": ai_value, "source_revente": source,
+            "valeur_revente_ia": ai_value, "source_revente": source, "cout_reel": cost.total if cost else None,
             "realiste": True}  # marque : garde-fou déjà appliqué
 
 
@@ -298,7 +298,7 @@ def reprice(analysis: dict[str, Any] | None, total: float | None, price_mode: st
         if typical > float(analysis.get("valeur_revente_ia") or typical) + 0.01:
             score = _raised_score(score, ratio)
     out = {**analysis, "marge_nette_estimee": net_margin(resale, total, piece), "score_rentabilite": score,
-           "achat_max": limit}
+           "achat_max": limit, "cout_reel": total}
     if "score_rapide" in analysis:  # analyse approfondie enregistrée : la note rapide suit aussi le prix
         out["score_rapide"] = score
     return out

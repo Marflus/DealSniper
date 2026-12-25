@@ -16,6 +16,7 @@ La cote réelle (annonces vues) reste prioritaire. À ajuster ou compléter dans
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 from typing import Any
 
 from .catalog import known_model
@@ -107,8 +108,11 @@ REFERENCE: list[tuple[tuple[str, ...], tuple[str, ...], int, int]] = [
 ]
 
 
-def _rows(config: dict[str, Any] | None) -> list[tuple[tuple[str, ...], tuple[str, ...], int, int]]:
-    """Lignes de config.yaml (prioritaires) puis la table intégrée."""
+Row = tuple[tuple[str, ...], tuple[str, ...], int, int]
+
+
+def _custom_rows(config: dict[str, Any] | None) -> tuple[Row, ...]:
+    """Repères ajoutés dans config.yaml (`analyzer.reference_prices`), prioritaires sur la table intégrée."""
     extra = []
     for row in ((config or {}).get("analyzer") or {}).get("reference_prices") or []:
         try:
@@ -117,18 +121,23 @@ def _rows(config: dict[str, Any] | None) -> list[tuple[tuple[str, ...], tuple[st
             extra.append((words, sauf, int(row["low"]), int(row["high"])))
         except (KeyError, TypeError, ValueError):
             continue  # ligne mal écrite : ignorée
-    return extra + REFERENCE
+    return tuple(extra)
 
 
 def reference_price(title: str, config: dict[str, Any] | None = None) -> tuple[int, int] | None:
     """Fourchette (bas, haut) en € du modèle cité dans le titre ; None pour un jeu, un accessoire, une pièce
     ou un modèle absent de la table."""
+    return _lookup(title, _custom_rows(config))
+
+
+@lru_cache(maxsize=8192)  # l'interface redemande sans cesse les mêmes titres
+def _lookup(title: str, custom: tuple[Row, ...]) -> tuple[int, int] | None:
     if game_or_accessory(title) or part_or_accessory(title):
         return None
     # Le modèle reconnu s'ajoute au titre : « Lenovo T480 i5 » (sans « thinkpad ») a aussi le repère d'un T480.
     text = f"{normalize(title)} {known_model(title) or ''}"
     text = re.sub(r"(\d)(go|gb|to|tb)\b", r"\1 \2", text)  # « 512GB » → « 512 gb »
-    for words, excluded, low, high in _rows(config):
+    for words, excluded, low, high in (*custom, *REFERENCE):
         if all(first_keyword(text, [w]) for w in words) and not (excluded and first_keyword(text, list(excluded))):
             return low, high
     return None

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import gzip
 import io
 import json
 import shutil
@@ -34,6 +35,7 @@ from ..costs import cost_of, offer_for
 from ..db import Database
 from ..geo import Geo
 from ..market import category_brands, device_key
+from ..ranking import mark_copies, rank_item
 from ..utils.products import matches_query, query_words
 from ..utils.text import normalize
 from .security import protect, ui_token
@@ -45,6 +47,12 @@ CATEGORY_FIELDS = ("name", "max_budget", "require_include", *LIST_FIELDS)
 
 def config_path() -> Path:
     return config_file()
+
+
+def _code_date() -> float:
+    """Date du fichier Python le plus récent : plus récente qu'au démarrage = mise à jour pas encore prise en compte
+    (l'interface, elle, est rechargée par le navigateur : d'où des boutons « introuvables » côté serveur)."""
+    return max(path.stat().st_mtime for path in Path(__file__).parents[1].rglob("*.py"))
 
 
 _config_cache: dict[str, Any] = {}
@@ -317,9 +325,10 @@ def write_settings(new: dict[str, Any]) -> None:
     path.write_text(text, encoding="utf-8")
 
 
-def _realistic(items: list[dict]) -> None:
+def _realistic(items: list[dict]) -> dict[str, Any] | None:
     """Même calcul d'argent pour toutes les annonces affichées, quel que soit l'âge de leur analyse : coût réel (port et
-    frais acheteur compris), prudence sur la revente, marge et note recalculées avec la formule actuelle."""
+    frais acheteur compris), prudence sur la revente, marge et note recalculées avec la formule actuelle.
+    Renvoie la configuration utilisée (None si config.yaml est illisible)."""
     from ..analyzer import make_realistic, reprice, sanitize_analysis
     from ..deep import apply_to_card, refresh
     from ..models import Ad
@@ -353,6 +362,7 @@ def _realistic(items: list[dict]) -> None:
             item["analysis"] = analysis
             if analysis.get("score_rentabilite") is not None:
                 item["score"] = analysis["score_rentabilite"]
+    return config
 
 
 IMAGE_RETRY_DAYS = 7
@@ -396,6 +406,17 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
     """`loops_enabled` : relance les recherches enregistrées « en boucle » tant que l'interface tourne."""
     app = Flask(__name__, static_folder=None)
     protect(app, ui_token(data_dir()))  # anti-CSRF, anti-rebinding DNS, jeton pour le réseau local
+    started_with = _code_date()
+
+    @app.after_request
+    def _compress(response):
+        """Liste d'annonces compressée (3,6 Mo → 0,2 Mo pour 4 000 annonces) : le téléphone sur le Wi-Fi le sent."""
+        if (response.mimetype == "application/json" and (response.content_length or 0) > 20_000
+                and "gzip" in request.headers.get("Accept-Encoding", "")):
+            response.set_data(gzip.compress(response.get_data(), 5))
+            response.headers["Content-Encoding"] = "gzip"
+            response.vary.add("Accept-Encoding")
+        return response
 
     if demo:
         @app.before_request
@@ -432,6 +453,34 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
         for item in items:
             item["distance_km"] = geo.distance(point, item.get("location"))
 
+    def prepare(items: list[dict], near: str | None = None) -> tuple[dict[str, Any] | None, str]:
+        """Annonces prêtes à afficher : argent recalculé, photo à redemander, distance, classement (verdict, prix à
+        proposer, raisons) et copies regroupées. Renvoie (configuration, lieu d'où sont comptées les distances)."""
+        config = _realistic(items)
+        for item in items:  # photo à rechercher de nouveau : l'interface la redemandera
+            if _image_retry_due(item):
+                item["image"] = None
+        center = (near or "").strip() or str((config or {}).get("location", {}).get("home") or "")
+        add_distances(items, center)  # zone choisie dans les filtres, sinon le domicile
+        with database() as db:
+            tastes = db.tastes()
+        now = datetime.now(UTC)
+        for item in items:
+            item["rank"] = rank_item(item, config, tastes, now)
+        mark_copies(items)
+        return config, center
+
+    def with_verdict(record: dict[str, Any]) -> dict[str, Any]:
+        """Analyse d'un lien : coût réel et verdict au même barème que les annonces suivies."""
+        try:
+            config = current_config()
+        except Exception:  # config.yaml illisible : barème par défaut
+            config = None
+        ad = record.get("ad") or {}
+        cost = cost_of(ad, config)
+        return {**record, "ad": {**ad, "cost": cost.as_dict() if cost else None},
+                "rank": rank_item({**ad, "market_deep": record.get("result")}, config)}
+
     def brands() -> list[str]:
         return category_brands(current_config())
 
@@ -452,19 +501,11 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
             only = request.args.get("only")  # vues Favoris / Masquées : lues directement en base
             items = db.search(status=status if status in ("analyzed", "rejected") else None, days=days,
                               only=only if only in ("favorite", "hidden") else None)
-            _realistic(items)
             cost = asyncio.run(db.cost_today())
-        for item in items:  # photo à rechercher de nouveau : l'interface la redemandera
-            if _image_retry_due(item):
-                item["image"] = None
-        try:
-            config = current_config()
-            cap, home = config["analyzer"].get("max_daily_cost_usd"), str(config["location"].get("home") or "")
-        except Exception:  # config.yaml invalide : plafond et distances simplement absents
-            cap, home = None, ""
-        near = (request.args.get("near") or "").strip()  # zone choisie dans les filtres, sinon le domicile
-        center = near or home
-        add_distances(items, center)
+        near = (request.args.get("near") or "").strip()
+        config, center = prepare(items, near)
+        cap = (config or {}).get("analyzer", {}).get("max_daily_cost_usd")  # config.yaml invalide : plafond absent
+        home = str((config or {}).get("location", {}).get("home") or "")
         geo_state = "ok" if geo.ready else "erreur" if geo.error else "chargement" if center else "inactif"
         if near and geo.ready and geo.locate(near) is None:
             geo_state = "ville inconnue"
@@ -496,10 +537,10 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
 
     @app.post("/api/ads/<uid>/mark")
     def mark_ad(uid: str):
-        """Favori ou masquée : {"favorite": true} / {"hidden": true}."""
+        """Favori, masquée, passée en revue : {"favorite": true} / {"hidden": true} / {"reviewed": true}."""
         body = _json_body()
         with database() as db:
-            found = db.mark(uid, favorite=body.get("favorite"), hidden=body.get("hidden"))
+            found = db.mark(uid, **{key: body.get(key) for key in ("favorite", "hidden", "reviewed")})
         return jsonify(ok=found), 200 if found else 404
 
     @app.get("/api/ads/<uid>/history")
@@ -535,14 +576,16 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
             if card[0].get("analysis"):
                 db.update_analysis(uid, card[0]["analysis"])
             asyncio.run(db.add_cost(result.get("cost_usd", 0)))
-        return jsonify(ok=True, market_deep=result, analysis=card[0].get("analysis"))
+            fresh = db.by_uids([uid])
+        prepare(fresh, request.args.get("near"))  # nouveau verdict, nouvelle place dans le classement
+        return jsonify(ok=True, market_deep=result, analysis=card[0].get("analysis"), ad=fresh[0])
 
     links_file = data_dir() / "link_analyses.json"
 
     @app.get("/api/link-analyses")
     def link_analyses():
         """Analyses de liens déjà faites (les plus récentes d'abord)."""
-        return jsonify(items=_read_json(links_file).get("items") or [])
+        return jsonify(items=[with_verdict(r) for r in _read_json(links_file).get("items") or []])
 
     @app.delete("/api/link-analyses/<rid>")
     def forget_link_analysis(rid: str):
@@ -600,14 +643,13 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
         record = {"id": datetime.now(UTC).strftime("%Y%m%d%H%M%S%f"),
                   "at": datetime.now(UTC).isoformat(timespec="seconds"),
                   "ad": {"title": ad.title, "url": ad.url, "source": ad.source, "price": ad.price,
-                         "total_price": ad.total_price, "shipping": ad.shipping,
-                         "cost": cost.as_dict() if (cost := cost_of(ad, current_config())) else None,
-                         "location": ad.location, "image": ad.image,
+                         "total_price": ad.total_price, "shipping": ad.shipping, "price_mode": ad.price_mode,
+                         "seller": ad.seller, "location": ad.location, "image": ad.image,
                          "photos": photos[:4], "available": ad.available, "description": ad.description[:600]},
                   "result": result}
         history = _read_json(links_file).get("items") or []
         _write_json(links_file, {"items": [record, *history][:LINK_HISTORY]})
-        return jsonify(ok=True, item=record)
+        return jsonify(ok=True, item=with_verdict(record))
 
     @app.post("/api/ads/<uid>/questions")
     def ad_questions(uid: str):
@@ -852,7 +894,8 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
         from ..notifier import Notifier
         from ..sites import load_sites, skipped
 
-        report: dict[str, Any] = {"demo": demo, "anthropic": bool(env("ANTHROPIC_API_KEY")),
+        report: dict[str, Any] = {"demo": demo, "restart_needed": _code_date() > started_with,
+                                  "anthropic": bool(env("ANTHROPIC_API_KEY")),
                                   "channels": Notifier().channels,
                                   "sites": [], "error": None, "ai_enabled": True}
         try:
@@ -1176,16 +1219,7 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
 
         with database() as db:
             items = db.by_uids(sorted(RUN_UIDS))
-        _realistic(items)
-        for item in items:
-            if _image_retry_due(item):
-                item["image"] = None
-        try:
-            config = current_config()
-            home = str(config["location"].get("home") or "")
-        except Exception:
-            home = ""
-        add_distances(items, (request.args.get("near") or "").strip() or home)
+        prepare(items, request.args.get("near"))
         if state.get("queries"):  # annonces déjà notées par une autre recherche et sans rapport avec celle-ci
             groups = [query_words(q) for q in state["queries"]]
             items = [i for i in items if i.get("status") != "analyzed"

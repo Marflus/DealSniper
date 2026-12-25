@@ -30,6 +30,7 @@ from .filters import BRAND_SIGNAL, SHIP_UNKNOWN
 from .market import is_working
 from .models import SHIPPING_SITES, UNKNOWN_SHIPPING_SITES, Ad
 from .reference import reference_price
+from .utils.text import normalize
 
 BUY, CHECK, BARGAIN, PASS = "acheter", "verifier", "negocier", "passer"
 LABELS = {BUY: "À acheter", CHECK: "À vérifier", BARGAIN: "À négocier", PASS: "À passer"}
@@ -111,11 +112,11 @@ def rank_item(item: Mapping[str, Any], config: dict[str, Any] | None = None,
     source = str(item.get("source") or "")
     auction = item.get("price_mode") == "enchere"
     signals = item.get("signals") or []
-    title, description = str(item.get("title") or ""), str(item.get("description") or "")
-    reference = reference_price(title, config)
+    description = str(item.get("description") or "")
+    reference = None if deep or market.get("median") else reference_price(str(item.get("title") or ""), config)
 
     cost = cost_of(dict(item), config)
-    typical, piece = _worth(item, analysis, market, reference)
+    typical, piece = _worth(item, analysis, market, deep, reference)
     limit = max_buy(typical, piece) if typical else None
     ratio = price_ratio(cost.total, limit) if cost and typical else None
     margin = analysis.get("marge_nette_estimee")
@@ -178,14 +179,48 @@ def rank_item(item: Mapping[str, Any], config: dict[str, Any] | None = None,
     if ratio is None:
         index = min(index, 55)
     offer = offer_for(limit, item.get("shipping"), source, config) if limit and limit > 0 else None
+    offer = offer if offer and offer > 0 else None
+    check = checks[0] if verdict == CHECK and checks else None
+    paid = "" if cost is None else _euros(cost.total) + (" tout compris" if cost.total > float(item["price"]) else "")
+    headline, advice = _advice(verdict, ratio, cost is not None, paid, limit, offer, auction, check)
     return {
         "index": round(index), "order": round(index + min(200, max(-100, points)) / 1000, 4),  # départage les égalités
-        "verdict": verdict, "label": LABELS[verdict], "check": checks[0] if verdict == CHECK and checks else None,
-        "limit": limit if limit and limit > 0 else None, "offer": offer if offer and offer > 0 else None,
+        "verdict": verdict, "label": LABELS[verdict], "check": check, "headline": headline, "advice": advice,
+        "limit": limit if limit and limit > 0 else None, "offer": offer,
         "ratio": None if ratio is None else round(ratio, 2), "margin": margin,
         "plus": [text for _, text in sorted(good, reverse=True)[:4]],
         "minus": [text for _, text in sorted(bad)[:4]],
     }
+
+
+def _euros(value: float) -> str:
+    return f"{value:,.0f} €".replace(",", "\u202f")
+
+
+def _advice(verdict: str, ratio: float | None, priced: bool, paid: str, limit: float | None, offer: float | None,
+            auction: bool, check: str | None) -> tuple[str, str]:
+    """Verdict en clair : (titre, phrase), les mêmes sur la carte, la fiche et l'onglet Analyse."""
+    if limit is None or ratio is None:
+        if priced:
+            return "Valeur inconnue", "L'analyse approfondie peut chercher son vrai prix de revente."
+        return "Prix à demander", f"Intéressant jusqu'à {_euros(offer)}." if offer else "Aucun prix dans l'annonce."
+    if limit <= 0:
+        return "À passer", "Aucun prix d'achat ne laisse la marge visée."
+    top = _euros(limit)
+    if auction:
+        if verdict == PASS:
+            return "À passer", f"L'enchère dépasse déjà l'achat max ({top})."
+        return f"Enchérir jusqu'à {_euros(offer or limit)}", "Au-delà, la marge visée n'est plus atteinte."
+    if verdict == BUY:
+        return "À acheter", f"{paid} pour un achat max de {top} : la marge visée est là."
+    if verdict == CHECK:
+        return f"À vérifier : {check}", f"Bon prix ({paid} pour un achat max de {top}), ce point est à contrôler avant."
+    if verdict == BARGAIN:
+        over = f"{paid}, soit {_euros(ratio * limit - limit)} au-dessus de l'achat max ({top})."
+        return (f"À négocier : proposez {_euros(offer)}" if offer else "À négocier"), over
+    if ratio <= NEGOTIABLE:
+        return "À passer", "Le prix est bon, mais l'IA y voit un gros risque (panne lourde, lot douteux…)."
+    return "À passer", f"Trop cher : {paid} pour un achat max de {top}."
 
 
 def rank_ad(ad: Ad, config: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -199,11 +234,31 @@ def order_key(item: Mapping[str, Any]) -> tuple[bool, float, float]:
     return bool(item.get("gone")), -(rank.get("order") or 0), -(rank.get("margin") or 0)
 
 
+def mark_copies(items: list[dict[str, Any]]) -> None:
+    """Annonce remise en ligne à l'identique sur le même site : une seule carte (`copies` : liens des autres),
+    les doublons portent `copy_of`. Un titre très court (« PS5 ») ne suffit pas à dire que c'est la même."""
+    groups: dict[tuple, list[dict[str, Any]]] = {}
+    for item in items:
+        title = normalize(str(item.get("title") or ""))
+        if item.get("price") is not None and len(title.split()) >= 3:
+            key = (item.get("status"), item.get("source"), title, item["price"], item.get("location"),
+                   (item.get("seller") or {}).get("name"))
+            groups.setdefault(key, []).append(item)
+    for same in groups.values():
+        best, *others = sorted(same, key=order_key)
+        if others:
+            best["copies"] = [{"uid": o["uid"], "url": o["url"]} for o in others]
+        for other in others:
+            other["copy_of"] = best["uid"]
+
+
 # ---------- Composantes de l'indice ----------
 
-def _worth(item: Mapping[str, Any], analysis: Mapping[str, Any], market: Mapping[str, Any],
+def _worth(item: Mapping[str, Any], analysis: Mapping[str, Any], market: Mapping[str, Any], deep: Mapping[str, Any],
            reference: tuple[int, int] | None) -> tuple[float | None, float]:
-    """(revente typique, coût des pièces) : analyse si elle existe, sinon cote ou repère."""
+    """(revente typique, coût des pièces) : prix vérifiés, sinon analyse de l'IA, sinon cote ou repère."""
+    if checked := deep.get("revente_typique") or deep.get("revente_basse"):
+        return float(checked), float(analysis.get("cout_piece_estime") or 0)
     if analysis.get("valeur_revente_estimee"):
         return typical_of(dict(analysis)), float(analysis.get("cout_piece_estime") or 0)
     if item.get("status") == "rejected" and is_accessory(item.get("signals")):
@@ -318,6 +373,14 @@ def _risks(item: Mapping[str, Any], analysis: Mapping[str, Any], deep: Mapping[s
         points -= 10
         add(-11, "prix anormalement bas")
         checks.append("prix anormalement bas")
+    scam = (deep.get("arnaque") or {}).get("niveau")  # onglet Analyse
+    if scam == "élevé":
+        points -= 20
+        add(-20, "risque d'arnaque élevé")
+        checks.insert(0, "risque d'arnaque élevé")
+    elif scam == "moyen":
+        points -= 4
+        add(-5, "risque d'arnaque moyen")
     photo = deep.get("photo") or {}
     if photo.get("etat") == "mauvais":
         points -= 6

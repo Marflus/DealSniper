@@ -275,7 +275,7 @@ def free_estimate(ad: Ad, quote: Quote, haircut: float = 0.9, config: dict[str, 
         "valeur_revente_estimee": resale, "valeur_revente_ia": None,
         "marge_nette_estimee": float(round(net_margin(resale, cost.total))) if cost else None,
         "cout_piece_estime": 0.0, "valeur_typique": quote.median, "achat_max": limit, "source_revente": "cote",
-        "sans_ia": True, "realiste": True,
+        "cout_reel": cost.total if cost else None, "sans_ia": True, "realiste": True,
         "marque_recherchee": brand,
     }
 
