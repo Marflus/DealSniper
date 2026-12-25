@@ -30,7 +30,8 @@ CREATE TABLE IF NOT EXISTS ai_failures (uid TEXT PRIMARY KEY, count INTEGER NOT 
 -- Cote du marché (market.py) : un prix observé par annonce, et des échantillons eBay par modèle.
 CREATE TABLE IF NOT EXISTS prices (
     uid TEXT PRIMARY KEY, model TEXT NOT NULL, price REAL NOT NULL, working INTEGER NOT NULL,
-    site TEXT, seen_at TEXT NOT NULL
+    site TEXT, seen_at TEXT NOT NULL,
+    cap REAL                          -- prix max de la recherche qui l'a trouvé (0 = aucun, NULL = inconnu)
 );
 CREATE INDEX IF NOT EXISTS prices_model ON prices (model, working, seen_at);
 CREATE TABLE IF NOT EXISTS market_samples (model TEXT PRIMARY KEY, prices TEXT NOT NULL, updated_at TEXT NOT NULL);
@@ -88,6 +89,8 @@ class Database:
         for column, kind in (("last_ok", "TEXT"), ("last_count", "INTEGER")):
             if column not in site_cols:
                 self._conn.execute(f"ALTER TABLE sites ADD COLUMN {column} {kind}")
+        if "cap" not in {row[1] for row in self._conn.execute("PRAGMA table_info(prices)")}:
+            self._conn.execute("ALTER TABLE prices ADD COLUMN cap REAL")
         purchase_cols = {row[1] for row in self._conn.execute("PRAGMA table_info(purchases)")}
         if "hours_spent" not in purchase_cols:
             self._conn.execute("ALTER TABLE purchases ADD COLUMN hours_spent REAL")
@@ -234,8 +237,8 @@ class Database:
         """Un prix de revente réel est la meilleure donnée de cote qui soit : on l'ajoute aux observations."""
         uid = f"achat:{purchase_id}"
         if model and price:
-            self._sql("INSERT OR REPLACE INTO prices (uid, model, price, working, site, seen_at) VALUES (?,?,?,1,?,?)",
-                      (uid, model, price, "vente", _stamp()))
+            self._sql("INSERT OR REPLACE INTO prices (uid, model, price, working, site, seen_at, cap) "
+                      "VALUES (?,?,?,1,?,?,0)", (uid, model, price, "vente", _stamp()))
         else:
             self._sql("DELETE FROM prices WHERE uid = ?", (uid,))
 
@@ -453,11 +456,46 @@ class Database:
                 for name, ok, count, err, paused in rows}
 
     # --- cote du marché -----------------------------------------------------------
-    async def record_prices(self, rows: list[tuple[str, str, float, int, str]]) -> None:
-        """(uid, modèle, prix, en état de marche, site) ; une annonce déjà enregistrée n'est pas recomptée."""
+    _SAVE_PRICE = (
+        "INSERT INTO prices (uid, model, price, working, site, cap, seen_at) VALUES (?,?,?,?,?,?,?) "
+        # Annonce revue : prix du jour, date de la première fois (une annonce invendue ne pèse pas plus lourd).
+        # Une panne découverte dans la description reste connue ; trouvée aussi sans plafond → sans plafond.
+        "ON CONFLICT(uid) DO UPDATE SET model = excluded.model, price = excluded.price, "
+        "working = MIN(working, excluded.working), cap = CASE WHEN cap = 0 OR excluded.cap = 0 THEN 0 "
+        "WHEN cap IS NULL OR excluded.cap IS NULL THEN COALESCE(excluded.cap, cap) ELSE MAX(cap, excluded.cap) END")
+
+    async def record_prices(self, rows: list[tuple]) -> None:
+        """(uid, modèle, prix, en état de marche, site[, plafond de la recherche]), une ligne par annonce."""
         now = _stamp()
-        await asyncio.to_thread(self._many, "INSERT OR IGNORE INTO prices (uid, model, price, working, site, seen_at) "
-                                "VALUES (?,?,?,?,?,?)", [(*row, now) for row in rows])
+        await asyncio.to_thread(self._many, self._SAVE_PRICE, [((*row, None)[:6] + (now,)) for row in rows])
+
+    def index_version(self) -> int:
+        """Version des règles de reconnaissance avec lesquelles les prix ont été enregistrés."""
+        return int(self._sql("PRAGMA user_version")[0][0])
+
+    def all_ads(self) -> list[tuple[str, dict]]:
+        """(vue le, annonce) de toutes les annonces en base."""
+        return [(seen_at, json.loads(data or "{}")) for seen_at, data in
+                self._sql("SELECT seen_at, data FROM seen WHERE data IS NOT NULL")]
+
+    def rebuild_prices(self, rows: list[tuple], version: int) -> None:
+        """Remplace les prix des annonces en base (ceux de vos ventes et des annonces oubliées sont gardés)."""
+        with self._lock:
+            self._conn.execute("BEGIN")
+            try:
+                self._conn.execute("DELETE FROM prices WHERE uid IN (SELECT uid FROM seen)")
+                self._conn.executemany(self._SAVE_PRICE, rows)
+                self._conn.execute(f"PRAGMA user_version = {int(version)}")
+            except Exception:
+                self._conn.execute("ROLLBACK")
+                raise
+            self._conn.execute("COMMIT")
+
+    async def price_rows(self, model: str, days: int) -> list[tuple[float, float | None]]:
+        """(prix, plafond de la recherche) des annonces en état de marche d'un modèle."""
+        rows = await self._asql("SELECT price, cap FROM prices WHERE model = ? AND working = 1 AND seen_at >= ?",
+                                (model, _stamp(-timedelta(days=days))))
+        return [(price, cap) for price, cap in rows]
 
     def price_history(self, model: str, months: int = 12) -> list[dict]:
         """Médiane mensuelle du prix d'un modèle (annonces en état de marche), pour le graphe de cote."""

@@ -73,8 +73,15 @@ ACCESSORY_FIRST = {"chargeur", "batterie", "clavier", "coque", "housse", "etui",
                    "placa", "netzteil", "akku", "ladegerat", "tastatur", "teclado", "scheda", "tarjeta", "kabel",
                    "tige", "tube", "bac", "fixation", "bezel", "contour", "onderdeel", "prefiltre", "prefiltres",
                    "filtres", "keyboard", "azerty", "qwerty", "moteur"}
-# Signal pour l'IA : seulement les cas nets (« lot de » peut être un lot d'appareils).
-_PART_PHRASES = ("seul", "seule", "pieces detachees", "piece detachee")
+# Produits complets dont le titre commence par un mot d'accessoire : « Station de travail HP Z440 » est un PC.
+_COMPLETE_RE = re.compile(
+    r"\b(?:station de travail|carte (?:graphique|video)|(?:disque dur|ssd|batterie) externe|"
+    r"station (?:meteo|electrique)|clavier (?:mecanique|gamer|gaming|sans fil|bluetooth)|nuc kit|kit nuc|"
+    r"kit raspberry|(?:kit|coffret|bloc) (?:\w+ )?(?:perceuse|visseuse|perforateur|meuleuse|scie|makita|dewalt|"
+    r"milwaukee|bosch|ryobi))\b")
+# Mots à ignorer en tête : « Lot de 2 batteries ThinkPad », « Vends chargeur Dell ».
+_LEADING = {"lot", "de", "d", "vends", "vend", "je", "bonjour", "a", "vendre", "un", "une", "des", "neuf", "neuve"}
+_ALONE_RE = re.compile(r"([a-z-]+?)s? seule?s?\b")
 
 
 def part_or_accessory(title: str) -> str | None:
@@ -82,9 +89,15 @@ def part_or_accessory(title: str) -> str | None:
     (« Ventilateur ThinkPad T480 », « Clavier … T480 », « Chargeur seul »), et non l'appareil : sans ce
     signal, l'IA estimait un ventilateur à 6 € au prix d'un ThinkPad réparé (135 €)."""
     text = normalize(title)
-    words = _WORD_RE.findall(text)[:2]
-    alone = first_keyword(text, list(_PART_PHRASES)) and not first_keyword(text, ["console"])  # « console seule »
-    if ACCESSORY_FIRST.intersection(words) or alone:
+    if _COMPLETE_RE.search(text):
+        return None
+    words = _WORD_RE.findall(text)
+    while words and (words[0] in _LEADING or re.fullmatch(r"x?\d{1,2}x?", words[0])):
+        words = words[1:]
+    first = {w for word in words[:2] for w in (word, _stem(word))}  # « batteries » → « batterie »
+    # « Chargeur seul », « manette seule » ; mais « PC seul » ou « machine seule » vendent bien l'appareil
+    alone = any(m.group(1) in ACCESSORY_FIRST or m.group(1) in GAME_FIRST for m in _ALONE_RE.finditer(text))
+    if ACCESSORY_FIRST.intersection(first) or alone or first_keyword(text, ["pieces detachees", "piece detachee"]):
         return "pièce ou accessoire"
     return None
 

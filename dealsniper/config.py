@@ -48,6 +48,13 @@ DEFAULT_SAVED_SEARCHES = [
      "exclude": ["boite vide"]},
 ]
 
+# Frais ajoutés au prix affiché pour un achat livré : pourcentage, montant fixe (€), port habituel (€) quand le site
+# ne le donne pas. Vinted : protection acheteurs obligatoire. leboncoin : paiement sécurisé (rien en main propre).
+DEFAULT_FEES: dict[str, Any] = {
+    "vinted": {"percent": 5, "fixed": 0.70, "shipping": 5},
+    "leboncoin": {"percent": 5, "fixed": 0.70, "shipping": 5},
+}
+
 DEFAULTS: dict[str, Any] = {
     # Un bloc par site. `interval` = pause (secondes, tirée au hasard) entre deux passages en mode `watch`.
     "sites": {
@@ -71,6 +78,7 @@ DEFAULTS: dict[str, Any] = {
                 "sold_phrases": ["deja vendu", "plus disponible", "n'est plus a vendre", "est reserve",
                                  "en cours de vente", "en cours d'achat", "vente en cours", "transaction en cours"]},
     "categories": [],
+    "fees": DEFAULT_FEES,  # coût réel d'un achat (costs.py)
     "watchlist": [],  # veille : modèles précis repérés en priorité (watch.py)
     "saved_searches": DEFAULT_SAVED_SEARCHES,  # recherches ponctuelles toutes prêtes (onglet « Enregistrées »)
     "analyzer": {"enabled": True, "model": "claude-haiku-5-5", "effort": None, "batch_size": 20,

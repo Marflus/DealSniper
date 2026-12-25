@@ -29,9 +29,10 @@ from ruamel.yaml.scalarstring import DoubleQuotedScalarString
 
 from .. import progress, purchases
 from ..config import DEFAULT_SAVED_SEARCHES, DESIRABLE_BRANDS, config_file, data_dir, env, load_config
+from ..costs import cost_of, offer_for
 from ..db import Database
 from ..geo import Geo
-from ..market import category_brands, model_key
+from ..market import category_brands, device_key
 from ..utils.products import matches_query, query_words
 from ..utils.text import normalize
 from .security import protect, ui_token
@@ -316,8 +317,9 @@ def write_settings(new: dict[str, Any]) -> None:
 
 
 def _realistic(items: list[dict]) -> None:
-    """Annonces notées avant le garde-fou de prudence : même rabot et même calcul de marge, à l'affichage."""
-    from ..analyzer import make_realistic, sanitize_analysis
+    """Même calcul d'argent pour toutes les annonces affichées, quel que soit l'âge de leur analyse : coût réel (port et
+    frais acheteur compris), prudence sur la revente, marge et note recalculées avec la formule actuelle."""
+    from ..analyzer import make_realistic, reprice, sanitize_analysis
     from ..deep import apply_to_card, refresh
     from ..models import Ad
 
@@ -327,26 +329,29 @@ def _realistic(items: list[dict]) -> None:
     except Exception:
         config, haircut = None, 0.9
     for item in items:
-        if item.get("market_deep"):  # analyses approfondies : prix d'achat max à la formule actuelle
-            piece = float((item.get("analysis") or {}).get("cout_piece_estime") or 0)
-            item["market_deep"] = refresh(item["market_deep"], piece)
-        analysis = item.get("analysis")
-        if not analysis or analysis.get("realiste") or not analysis.get("valeur_revente_estimee"):
-            continue
-        clean = make_realistic({**sanitize_analysis(analysis), **{k: v for k, v in analysis.items()
-                                                                 if k in ("facilite_reparation", "facilite_vente")}},
-                               Ad.from_dict(item), haircut, config)
-        if "facilite_reparation" not in analysis:  # notes absentes des anciennes analyses : on ne les invente pas
-            clean.pop("facilite_reparation")
-        if "facilite_vente" not in analysis:
-            clean.pop("facilite_vente")
-        item["analysis"] = clean
-        item["score"] = clean["score_rentabilite"]
-    for item in items:  # analyse approfondie faite : la carte reprend sa revente, sa marge et son verdict
-        if item.get("market_deep") and item.get("analysis"):
-            item["analysis"] = apply_to_card(item["analysis"], item["market_deep"], item.get("total_price"),
-                                             item.get("price_mode") == "enchere")
-            item["score"] = item["analysis"]["score_rentabilite"]
+        cost = cost_of(item, config)
+        total = cost.total if cost else None
+        if cost:
+            item["cost"] = cost.as_dict()
+        analysis, mode = item.get("analysis"), item.get("price_mode") or "fixe"
+        if analysis and analysis.get("realiste"):
+            analysis = reprice(analysis, total, mode)
+        elif analysis and analysis.get("valeur_revente_estimee"):  # notée avant le garde-fou de prudence
+            notes = ("facilite_reparation", "facilite_vente")
+            clean = make_realistic({**sanitize_analysis(analysis), **{n: analysis[n] for n in notes if n in analysis}},
+                                   Ad.from_dict(item), haircut, config)
+            for note in notes:
+                if note not in analysis:  # notes absentes des anciennes analyses : on ne les invente pas
+                    clean.pop(note)
+            analysis = clean
+        if item.get("market_deep"):  # analyse approfondie : formule actuelle, et la carte reprend son verdict
+            piece = float((analysis or {}).get("cout_piece_estime") or 0)
+            item["market_deep"] = refresh(item["market_deep"], piece, item, config)
+            analysis = apply_to_card(analysis, item["market_deep"], total, mode == "enchere")
+        if analysis:
+            item["analysis"] = analysis
+            if analysis.get("score_rentabilite") is not None:
+                item["score"] = analysis["score_rentabilite"]
 
 
 IMAGE_RETRY_DAYS = 7
@@ -501,7 +506,7 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
         """Cote du modèle de l'annonce dans le temps, à partir des prix déjà observés (sans IA)."""
         with database() as db:
             ad = db.ad_data(uid)
-            model = model_key((ad or {}).get("title") or "", brands()) if ad else None
+            model = device_key(ad.get("title") or "", brands()) if ad else None
             history = db.price_history(model) if model else []
         return jsonify(model=model, history=history)
 
@@ -594,7 +599,9 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
         record = {"id": datetime.now(UTC).strftime("%Y%m%d%H%M%S%f"),
                   "at": datetime.now(UTC).isoformat(timespec="seconds"),
                   "ad": {"title": ad.title, "url": ad.url, "source": ad.source, "price": ad.price,
-                         "total_price": ad.total_price, "location": ad.location, "image": ad.image,
+                         "total_price": ad.total_price, "shipping": ad.shipping,
+                         "cost": cost.as_dict() if (cost := cost_of(ad, current_config())) else None,
+                         "location": ad.location, "image": ad.image,
                          "photos": photos[:4], "available": ad.available, "description": ad.description[:600]},
                   "result": result}
         history = _read_json(links_file).get("items") or []
@@ -628,35 +635,23 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
     def ad_negotiation(uid: str):
         """Message de négociation prêt à copier, basé sur le prix conseillé de l'analyse."""
         from ..deep import build_negotiation_message
-        from ..deep import max_buy as advised_max
         from ..models import Ad
 
         with database() as db:
             ad_dict = db.ad_data(uid)
         if ad_dict is None:
             return jsonify(ok=False, error="Annonce inconnue"), 404
-        items = [ad_dict]
-        _realistic(items)  # garde-fou et prix d'achat max à la formule actuelle
-        ad_dict = items[0]
+        _realistic([ad_dict])  # garde-fou et prix d'achat max à la formule actuelle
         deep = ad_dict.get("market_deep") or {}
-        if deep.get("message_negociation"):
-            return jsonify(ok=True, message=deep["message_negociation"],
-                           prix_achat_max=deep.get("prix_achat_max"), source="deep")
         ad = Ad.from_dict(ad_dict)
-        max_buy = deep.get("prix_achat_max")
-        if max_buy is None:
-            # Sans analyse approfondie : prix qui laisse la marge visée avec la revente estimée
-            # (même formule que l'analyse approfondie : 30 % de la revente, au moins 10 €).
-            analysis = ad.analysis or {}
-            resale = analysis.get("valeur_revente_estimee")
-            piece = float(analysis.get("cout_piece_estime") or 0)
-            if resale:
-                candidate = advised_max(float(resale), piece)
-                if candidate > 0:
-                    max_buy = candidate
-        msg = build_negotiation_message(ad, max_buy)
-        return jsonify(ok=True, message=msg, prix_achat_max=max_buy,
-                       source="deep" if deep.get("prix_achat_max") is not None else "auto")
+        # Achat max : coût total qui laisse la marge visée (30 % de la revente, au moins 10 €) ; offre : le prix de
+        # l'article qui y mène, une fois le port et les frais du site retirés.
+        limit = deep.get("prix_achat_max") if deep else (ad.analysis or {}).get("achat_max")
+        limit = limit if limit and limit > 0 else None
+        offer = offer_for(limit, ad.shipping, ad.source, current_config())
+        message = deep.get("message_negociation") or build_negotiation_message(ad, offer)
+        return jsonify(ok=True, message=message, prix_achat_max=limit, offre_max=offer,
+                       source="deep" if deep else "auto")
 
     # --- achats -------------------------------------------------------------------
     @app.get("/api/purchases")
@@ -686,10 +681,10 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
                 _realistic(items)
                 analysis = items[0].get("analysis") or {}
                 values.update(uid=body["uid"], title=ad.get("title"), url=ad.get("url"), source=ad.get("source"),
-                              category=ad.get("category"), model=model_key(ad.get("title") or "", brands()),
+                              category=ad.get("category"), model=device_key(ad.get("title") or "", brands()),
                               estimated_resale=analysis.get("valeur_revente_estimee"))
                 if values["buy_price"] is None:
-                    values["buy_price"] = ad.get("total_price") or ad.get("price")
+                    values["buy_price"] = (items[0].get("cost") or {}).get("total")  # port et frais compris
             if not values["title"]:
                 return jsonify(ok=False, error="Titre manquant"), 400
             purchase_id = db.add_purchase(values)

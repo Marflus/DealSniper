@@ -18,6 +18,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from .catalog import known_model
 from .utils.products import game_or_accessory, part_or_accessory
 from .utils.text import first_keyword, normalize
 
@@ -54,7 +55,7 @@ REFERENCE: list[tuple[tuple[str, ...], tuple[str, ...], int, int]] = [
     (("macbook air", "m3"), (), 780, 880),
     (("macbook air", "m2"), (), 600, 680),                               # reconditionné dès 749 €
     (("macbook air", "m1"), (), 400, 470),                               # reconditionné dès 514 €
-    (("macbook pro", "m1"), (), 470, 540),                               # 13" reconditionné dès 574 €
+    (("macbook pro", "m1"), ("m1 pro", "m1 max"), 470, 540),             # 13" reconditionné dès 574 €
     (("macbook pro", "2017"), (), 150, 220),                             # annonces 145-240 €
     (("macbook air", "2017"), (), 130, 190),                             # annonces 115-225 €
     (("macbook air", "2015"), (), 100, 140),
@@ -75,8 +76,8 @@ REFERENCE: list[tuple[tuple[str, ...], tuple[str, ...], int, int]] = [
     (("latitude", "7390"), (), 220, 280),
     (("latitude", "5490"), (), 190, 250),
     (("latitude", "5400"), (), 220, 280),
-    (("latitude", "e7470"), (), 160, 210),
-    (("latitude", "e7450"), (), 130, 170),
+    (("latitude", "7470"), (), 160, 210),                                # « E7470 » aussi (catalog.py)
+    (("latitude", "7450"), (), 130, 170),
     # --- Mini-PC (M720q reconditionné dès 138 €, Tiny 214-229 € ; leboncoin 100-200 €)
     (("m920q",), (), 180, 240),
     (("m720q",), (), 140, 190),
@@ -124,7 +125,9 @@ def reference_price(title: str, config: dict[str, Any] | None = None) -> tuple[i
     ou un modèle absent de la table."""
     if game_or_accessory(title) or part_or_accessory(title):
         return None
-    text = re.sub(r"(\d)(go|gb|to|tb)\b", r"\1 \2", normalize(title))  # « 512GB » → « 512 gb »
+    # Le modèle reconnu s'ajoute au titre : « Lenovo T480 i5 » (sans « thinkpad ») a aussi le repère d'un T480.
+    text = f"{normalize(title)} {known_model(title) or ''}"
+    text = re.sub(r"(\d)(go|gb|to|tb)\b", r"\1 \2", text)  # « 512GB » → « 512 gb »
     for words, excluded, low, high in _rows(config):
         if all(first_keyword(text, [w]) for w in words) and not (excluded and first_keyword(text, list(excluded))):
             return low, high

@@ -18,7 +18,8 @@ from typing import Any
 from . import analyzer, filters, notifier
 from . import progress as progress_module
 from . import watch as watchlist_match
-from .config import data_dir
+from .config import data_dir, load_config
+from .costs import cost_of, net_margin, target_profit
 from .db import Database
 from .http import AccessDenied, PoliteClient
 from .market import Market, Quote, category_brands, fingerprint, free_estimate
@@ -84,11 +85,13 @@ class Engine:
         if not quote:
             return None
         ad.market = quote.as_dict()
-        if ad.price_mode == "enchere" or ad.total_price is None:
+        cost = cost_of(ad, self.config)
+        # Cote tronquée : la vraie valeur est plus haute, elle ne prouve donc pas que la marge est impossible.
+        if ad.price_mode == "enchere" or cost is None or quote.truncated:
             return None
         analyzer_cfg = self.config["analyzer"]
-        best = quote.median * float(analyzer_cfg["resale_haircut"]) * 0.9 - ad.total_price
-        if best < float(analyzer_cfg["market_min_margin"]):
+        best = net_margin(quote.ceiling * float(analyzer_cfg["resale_haircut"]), cost.total)
+        if best < min(float(analyzer_cfg["market_min_margin"]), target_profit(quote.median)):
             return f"marge impossible selon la cote ({quote.median:.0f} € sur {quote.count} annonces)"
         return None
 
@@ -259,7 +262,9 @@ class Engine:
         drops = await asyncio.to_thread(self.db.record_price_drops, prices, min_drop)
         for drop in drops:  # marge et note recalculées au nouveau prix (sans nouvel appel IA)
             data = await asyncio.to_thread(self.db.ad_data, drop["uid"]) or {}
-            analysis = analyzer.reprice(data.get("analysis"), data.get("total_price"), data.get("price_mode", "fixe"))
+            cost = cost_of(data, self.config)
+            analysis = analyzer.reprice(data.get("analysis"), cost.total if cost else None,
+                                        data.get("price_mode", "fixe"))
             if analysis and analysis is not data.get("analysis"):
                 await asyncio.to_thread(self.db.update_analysis, drop["uid"], analysis)
                 drop.update(score=analysis["score_rentabilite"], margin=analysis.get("marge_nette_estimee"))
@@ -337,7 +342,7 @@ class Engine:
         estimated = []
         for ad in candidates:
             if ad.market and ad.market.get("median"):
-                ad.analysis = free_estimate(ad, Quote(**ad.market), haircut)
+                ad.analysis = free_estimate(ad, Quote(**ad.market), haircut, self.config)
                 estimated.append(ad)
         self.progress.update(site.label, f"{stats['listées']} annonces · cote du marché (sans IA)")
         async with self._ai_lock:
@@ -440,6 +445,14 @@ async def _main(config: dict[str, Any], forever: bool, live: bool = False) -> No
         return
     db = Database(data_dir() / "dealsniper.db")
     await db.forget_older_than(int(config["storage"]["seen_retention_days"]))
+    try:
+        # Règles de reconnaissance changées par une mise à jour : prix déjà vus réindexés, une seule fois. Avec la
+        # configuration du fichier : une recherche ponctuelle remplace les recherches, donc les plafonds de prix.
+        count = await Market(db, load_config()).refresh_index()
+        if count:
+            log.info("Cote du marché : %d prix réindexés avec les nouvelles règles", count)
+    except Exception:
+        log.exception("Réindexation de la cote impossible (nouvel essai au prochain passage)")
     config = calibrated_config(config, db.purchases())  # prudence ajustée à vos ventes réelles
     network = config["network"]
     async with PoliteClient(network["user_agent"], float(network["min_host_interval"]),

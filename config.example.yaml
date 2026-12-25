@@ -284,6 +284,15 @@ analyzer:
   structured_output: true     # réponse JSON garantie par schéma
 
 # -----------------------------------------------------------------------------
+#  Frais ajoutés au prix affiché quand l'objet est livré (coût réel d'un achat)
+#  percent : % du prix ; fixed : montant fixe (€) ; shipping : port habituel (€) si le site ne le donne pas
+#  Vinted : protection acheteurs, obligatoire. leboncoin : paiement sécurisé, rien en main propre (estimation).
+# -----------------------------------------------------------------------------
+fees:
+  vinted: {percent: 5, fixed: 0.70, shipping: 5}
+  leboncoin: {percent: 5, fixed: 0.70, shipping: 5}
+
+# -----------------------------------------------------------------------------
 #  Notifications
 # -----------------------------------------------------------------------------
 notifier:

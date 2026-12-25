@@ -14,6 +14,7 @@ from typing import Any
 
 from .analyzer import DEFAULT_PRICING, _parse_json
 from .config import env
+from .costs import cost_of, max_buy, net_margin, offer_for, price_ratio, target_profit
 from .models import Ad
 
 log = logging.getLogger(__name__)
@@ -36,8 +37,8 @@ son mois (date) et son prix. N'invente aucun point : si tu n'as pas trouvé de p
 
 Et « message_negociation » : un message court (2-3 phrases), poli, naturel et prêt à copier-coller pour le
 vendeur (leboncoin/Vinted/Facebook), proposant un prix d'environ 90 % de ta revente typique, moins le coût de
-la réparation éventuelle, moins la marge visée : 30 % de la revente typique, au moins 10 € (ce qui laisse une
-marge nette à l'acheteur).
+la réparation éventuelle, moins les frais d'achat en plus du prix s'ils sont indiqués, moins la marge visée :
+30 % de la revente typique, au moins 10 € (ce qui laisse une marge nette à l'acheteur).
 
 Si une PHOTO de l'annonce est jointe, regarde-la attentivement : état visible (rayures, chocs, écran fissuré,
 oxydation, usure, pièces manquantes), panne visible, cohérence avec le titre (bon modèle ? photo de catalogue
@@ -67,15 +68,26 @@ class AnalysisFailed(RuntimeError):
         self.cost_usd = round(cost_usd, 5)
 
 
-def _describe(ad: Ad) -> str:
+def _extra_costs(ad: Ad, config: dict[str, Any] | None) -> str | None:
+    """« Frais d'achat en plus du prix : ≈ 18 € » : le prix à proposer au vendeur doit en tenir compte."""
+    cost = cost_of(ad, config)
+    if cost is None or ad.price is None or ad.price_mode == "enchere" or cost.total <= ad.price:
+        return None
+    return f"Frais d'achat en plus du prix (port, frais du site) : environ {cost.total - ad.price:.0f} €"
+
+
+def _describe(ad: Ad, config: dict[str, Any] | None = None) -> str:
     parts = [f"Titre : {ad.title}", f"Catégorie : {ad.category or '?'}"]
     if ad.price is not None:
         parts.append(f"Prix demandé : {ad.price:.0f} €")
+    if extra := _extra_costs(ad, config):
+        parts.append(extra)
     analysis = ad.analysis or {}
     if analysis.get("panne_probable") and analysis["panne_probable"].lower() != "aucune":
         parts.append(f"Panne : {analysis['panne_probable']}")
     if ad.market:
-        parts.append(f"Cote interne (indicative) : {ad.market['median']:.0f} €")
+        least = "au moins " if ad.market.get("truncated") else ""
+        parts.append(f"Cote interne (indicative) : {least}{ad.market['median']:.0f} €")
     if ad.description:
         parts.append(f"Description : {ad.description[:400]}")
     return "\n".join(parts)
@@ -149,15 +161,15 @@ def clip(text: str, limit: int) -> str:
     return text[:limit].rsplit(" ", 1)[0].rstrip(" ,;:-–") + "…"
 
 
-def build_negotiation_message(ad: Ad, max_buy: float | None = None) -> str:
-    """Message de négociation poli, prêt à copier-coller, basé sur le prix conseillé."""
+def build_negotiation_message(ad: Ad, offer: float | None = None) -> str:
+    """Message de négociation poli, prêt à copier-coller. `offer` : prix de l'article à proposer (hors port, frais)."""
     title = clip(ad.title, 80)
     panne = str((ad.analysis or {}).get("panne_probable") or "").strip()
     has_issue = bool(panne and panne.lower() != "aucune")
     asked = ad.price
 
-    if max_buy is not None and max_buy > 0 and (asked is None or asked > max_buy):
-        target = round(max_buy)
+    if offer is not None and offer > 0 and (asked is None or asked > offer):
+        target = round(offer)
         if has_issue:
             return (
                 f"Bonjour, votre annonce « {title} » est-elle toujours disponible ? "
@@ -177,7 +189,7 @@ def build_negotiation_message(ad: Ad, max_buy: float | None = None) -> str:
     )
 
 
-def sanitize(raw: dict[str, Any], ad: Ad) -> dict[str, Any]:
+def sanitize(raw: dict[str, Any], ad: Ad, config: dict[str, Any] | None = None) -> dict[str, Any]:
     """Normalise la réponse et calcule un prix d'achat maximum conseillé (en Python)."""
     low = _clamp(raw.get("revente_basse"))
     typical = _clamp(raw.get("revente_typique")) or low
@@ -188,41 +200,26 @@ def sanitize(raw: dict[str, Any], ad: Ad) -> dict[str, Any]:
     piece = float((ad.analysis or {}).get("cout_piece_estime") or 0)
     sources = [str(s)[:80] for s in (raw.get("sources") or []) if str(s).strip()][:4]
     limit = max_buy(typical, piece)
+    offer = offer_for(limit, ad.shipping, ad.source, config)
     message = str(raw.get("message_negociation") or "").strip()[:500]
     return {
         "revente_basse": low, "revente_typique": typical, "revente_haute": high,
         "confiance": confiance, "sources": sources, "ventes": _sales(raw.get("ventes")),
         "resume": str(raw.get("resume", ""))[:300], "pieges": str(raw.get("pieges", ""))[:120],
-        "prix_achat_max": limit,
+        "prix_achat_max": limit,  # coût total à ne pas dépasser (port et frais compris)…
+        "offre_max": offer,       # … soit ce prix d'article à proposer au vendeur
         "marge_visee": target_profit(typical),
-        "message_negociation": message or build_negotiation_message(ad, limit),  # repli sans IA
+        "message_negociation": message or build_negotiation_message(ad, offer),  # repli sans IA
         "photo": _photo(raw.get("photo")),
     }
-
-
-TARGET_SHARE = 0.30  # bénéfice net visé : 30 % de la revente…
-TARGET_MIN = 10      # … et au moins 10 € (choix de Marius : un objet revendu 25 € peut encore valoir le coup)
-
-
-def target_profit(typical: float | None) -> float:
-    """Bénéfice net visé (€) : proportionnel à la revente (un fixe de +30 € rendait les petits objets
-    impossibles à acheter : achat max négatif pour une revente de 25 €)."""
-    return round(max(TARGET_MIN, TARGET_SHARE * float(typical or 0)))
-
-
-def max_buy(typical: float | None, piece: float = 0.0) -> float | None:
-    """Prix d'achat à ne pas dépasser pour viser la marge : revente TYPIQUE − 10 % (frais, négociation)
-    − pièce − marge visée (30 % de la revente, au moins 10 €).
-    (La revente basse servait de base avant : avec les 10 %, la prudence était comptée deux fois.)"""
-    return round(typical * 0.9 - piece - target_profit(typical)) if typical else None
 
 
 def apply_to_card(analysis: dict[str, Any] | None, deep: dict[str, Any] | None, price: float | None,
                   auction: bool = False) -> dict[str, Any] | None:
     """La carte reprend l'analyse approfondie (prix réels vérifiés, photo examinée) : revente typique,
-    marge recalculée (revente − prix − pièce − 10 % de frais) et note alignée sur le verdict (à acheter :
+    marge recalculée (revente − coût réel − pièce − 10 % de frais) et note alignée sur le verdict (à acheter :
     7 au moins, sauf confiance faible ; à négocier : 6 au plus ; à laisser passer : 3 au plus).
-    La note rapide est gardée à côté."""
+    La note rapide est gardée à côté. `price` : coût réel de l'achat (costs.cost_of)."""
     typical = (deep or {}).get("revente_typique") or (deep or {}).get("revente_basse")
     if not analysis or not typical:
         return analysis
@@ -231,28 +228,33 @@ def apply_to_card(analysis: dict[str, Any] | None, deep: dict[str, Any] | None, 
     piece = float(analysis.get("cout_piece_estime") or 0)
     limit = max_buy(typical, piece)
     quick = int(analysis.get("score_rentabilite") or 0)
-    if limit is None or limit <= 0:
-        score = min(quick, 3)
-    elif auction or price is None or price <= limit:
+    ratio = price_ratio(0 if auction or price is None else price, limit)
+    if ratio <= 1:
         # Confiance faible (peu de prix réels, annonce douteuse) : l'analyse peut baisser la note, pas la monter
         score = quick if deep.get("confiance") == "faible" else max(quick, 7)
-    elif price <= limit * 1.25:
+    elif ratio <= 1.25:
         score = min(max(quick, 5), 6)
     else:
         score = min(quick, 3)
     margin = analysis.get("marge_nette_estimee")
     if price is not None and not auction:
-        margin = round(typical * 0.9 - price - piece, 2)
-    return {**analysis, "valeur_revente_estimee": typical, "marge_nette_estimee": margin,
-            "score_rentabilite": score, "score_rapide": quick, "source_revente": "analyse approfondie"}
+        margin = net_margin(typical, price, piece)
+    return {**analysis, "valeur_revente_estimee": typical, "valeur_typique": typical, "achat_max": limit,
+            "marge_nette_estimee": margin, "score_rentabilite": score, "score_rapide": quick,
+            "source_revente": "analyse approfondie"}
 
 
-def refresh(deep: dict[str, Any], piece: float = 0.0) -> dict[str, Any]:
+def refresh(deep: dict[str, Any], piece: float = 0.0, ad: dict[str, Any] | None = None,
+            config: dict[str, Any] | None = None) -> dict[str, Any]:
     """Recalcule le prix d'achat max d'une analyse déjà enregistrée (formule à jour)."""
     if not deep:
         return deep
     typical = deep.get("revente_typique") or deep.get("revente_basse")
-    return {**deep, "prix_achat_max": max_buy(typical, piece), "marge_visee": target_profit(typical)}
+    limit = max_buy(typical, piece)
+    out = {**deep, "prix_achat_max": limit, "marge_visee": target_profit(typical)}
+    if ad:
+        out["offre_max"] = offer_for(limit, ad.get("shipping"), str(ad.get("source") or ""), config)
+    return out
 
 
 def _sales(rows: Any) -> list[dict[str, Any]]:
@@ -296,8 +298,9 @@ def analyze_market(ad: Ad, config: dict[str, Any], client: Any = None, fetch: An
                                      timeout=float(cfg.get("timeout_seconds", 90)))
 
     photo = photo_block(ad.image, fetch)
-    content: Any = [photo, {"type": "text", "text": _describe(ad) + "\nPhoto de l'annonce jointe."}] if photo \
-        else _describe(ad) + "\nAucune photo disponible."
+    described = _describe(ad, config)
+    content: Any = [photo, {"type": "text", "text": described + "\nPhoto de l'annonce jointe."}] if photo \
+        else described + "\nAucune photo disponible."
     messages: list[dict[str, Any]] = [{"role": "user", "content": content}]
     cost = 0.0
     text = ""
@@ -319,7 +322,7 @@ def analyze_market(ad: Ad, config: dict[str, Any], client: Any = None, fetch: An
         raw = _parse_json(text) if text else {}
     except ValueError as exc:  # JSONDecodeError compris
         raise AnalysisFailed("Réponse illisible, réessayez.", cost) from exc
-    result = sanitize(raw if isinstance(raw, dict) else {}, ad)
+    result = sanitize(raw if isinstance(raw, dict) else {}, ad, config)
     if result["revente_typique"] is None:  # rien d'exploitable : on ne l'enregistre pas comme une analyse
         raise AnalysisFailed("Aucun prix de revente trouvé pour ce modèle, réessayez.", cost)
     if not photo:
@@ -349,7 +352,7 @@ def seller_questions(ad: Ad, config: dict[str, Any], deep: dict[str, Any] | None
         client = anthropic.Anthropic(api_key=env("ANTHROPIC_API_KEY"), max_retries=2,
                                      timeout=float(cfg.get("timeout_seconds", 90)))
     deep = deep or {}
-    context = _describe(ad) + (f"\nAnalyse : {deep.get('resume')} {deep.get('pieges') or ''}" if deep else "")
+    context = _describe(ad, config) + (f"\nAnalyse : {deep.get('resume')} {deep.get('pieges') or ''}" if deep else "")
     params: dict[str, Any] = {"model": model, "max_tokens": 500, "system": QUESTIONS_PROMPT,
                               "messages": [{"role": "user", "content": context}]}
     if model.startswith("claude-haiku-5"):
@@ -413,7 +416,7 @@ def analyze_link(ad: Ad, photos: list[str], config: dict[str, Any], client: Any 
     blocks = [b for b in (photo_block(url, fetch) for url in photos[:4]) if b]
     note = f"\n{len(blocks)} photo(s) de l'annonce jointe(s)." if blocks else "\nAucune photo disponible."
     place = f"\nVille : {ad.location}" if ad.location else ""
-    text = f"Site : {ad.source}\nLien : {ad.url}\n{_describe_full(ad)}{place}{note}"
+    text = f"Site : {ad.source}\nLien : {ad.url}\n{_describe_full(ad, config)}{place}{note}"
     messages: list[dict[str, Any]] = [{"role": "user", "content": [*blocks, {"type": "text", "text": text}]}]
     cost, out = 0.0, ""
     resp = None
@@ -439,7 +442,7 @@ def analyze_link(ad: Ad, photos: list[str], config: dict[str, Any], client: Any 
     except ValueError as exc:
         raise AnalysisFailed("Réponse illisible, réessayez.", cost) from exc
     raw: dict[str, Any] = parsed if isinstance(parsed, dict) else {}
-    result = sanitize(raw, ad)
+    result = sanitize(raw, ad, config)
     if result["revente_typique"] is None:
         raise AnalysisFailed("Aucun prix de revente trouvé pour ce modèle, réessayez.", cost)
     if not blocks:
@@ -458,11 +461,13 @@ def analyze_link(ad: Ad, photos: list[str], config: dict[str, Any], client: Any 
     return result
 
 
-def _describe_full(ad: Ad) -> str:
+def _describe_full(ad: Ad, config: dict[str, Any] | None = None) -> str:
     """Comme _describe, avec la description entière (une seule annonce : pas besoin de l'abréger)."""
     parts = [f"Titre : {ad.title}"]
     if ad.price is not None:
         parts.append(f"Prix demandé : {ad.price:.0f} €")
+    if extra := _extra_costs(ad, config):
+        parts.append(extra)
     if not ad.available:
         parts.append("Le site l'indique vendue / indisponible.")
     if ad.description:
