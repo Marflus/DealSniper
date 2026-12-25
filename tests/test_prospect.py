@@ -35,10 +35,10 @@ def test_real_prices_are_trusted_in_order(market, deep, reference, better_than):
 
 def test_a_repair_can_fail():
     unknown = {**BROKEN, "panne_probable": "inconnue", "facilite_reparation": 4}
-    assert repair_odds(WORKS) == 1 and repair_odds(BROKEN) == pytest.approx(0.85)
+    assert repair_odds(WORKS) == 1 and repair_odds(BROKEN) == pytest.approx(0.87)
     assert repair_odds(unknown) == pytest.approx(0.45)
     easy, hard = hope(analysis=BROKEN, piece=20), hope(analysis=unknown, piece=20)
-    assert hope(piece=20).gain > easy.gain > hard.gain
+    assert easy.gain > 2 * hard.gain
 
 
 def test_too_good_to_be_true_is_not_the_best_deal():

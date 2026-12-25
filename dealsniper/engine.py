@@ -270,7 +270,8 @@ class Engine:
     def _reprice(self, data: dict[str, Any]) -> dict[str, Any] | None:
         """Analyse d'une annonce enregistrée, recalculée à son prix du jour (sans nouvel appel IA)."""
         cost = cost_of(data, self.config)
-        return analyzer.reprice(data.get("analysis"), cost.total if cost else None, data.get("price_mode", "fixe"))
+        return analyzer.reprice(analyzer.revalue(data.get("analysis"), data, self.config), cost.total if cost else None,
+                                data.get("price_mode", "fixe"))
 
     async def _price_drops(self, already_seen: list[Ad]) -> None:
         """Annonces déjà vues dont le prix a changé : prix, marge et note mis à jour ; alerte pour les vraies baisses

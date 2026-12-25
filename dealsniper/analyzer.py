@@ -284,6 +284,27 @@ def make_realistic(analysis: dict[str, Any], ad: Ad, haircut: float = 0.9,
             "realiste": True}  # marque : garde-fou déjà appliqué
 
 
+def revalue(analysis: dict[str, Any] | None, item: dict[str, Any],
+            config: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    """Annonce déjà notée : sa revente est ramenée dans les prix de référence ACTUELS (reference.py ou
+    `analyzer.reference_prices` ont changé depuis), sans nouvel appel IA. La marge et la note suivent avec `reprice`."""
+    if not analysis or not analysis.get("realiste") or analysis.get("sans_ia") or item.get("market_deep") \
+            or analysis.get("source_revente") == "analyse approfondie" or not analysis.get("valeur_revente_ia"):
+        return analysis
+    market = item.get("market") or {}
+    if market.get("median") and not market.get("truncated"):
+        return analysis  # vraie cote : elle ne dépend pas des repères
+    if analysis.get("source_revente") != "repère" and not reference_price(str(item.get("title") or ""), config):
+        return analysis
+    typical, source = typical_value(float(analysis["valeur_revente_ia"]), Ad.from_dict(item), config)
+    if abs(typical - typical_of(analysis)) < 1:
+        return analysis
+    before, margin = float(analysis.get("valeur_revente_estimee") or 0), analysis.get("marge_nette_estimee")
+    resale = round(typical * float(((config or {}).get("analyzer") or {}).get("resale_haircut", 0.9)), 2)
+    return {**analysis, "valeur_typique": round(typical, 2), "valeur_revente_estimee": resale, "source_revente": source,
+            "marge_nette_estimee": None if margin is None else round(margin + resale - before, 2)}
+
+
 def reprice(analysis: dict[str, Any] | None, total: float | None, price_mode: str = "fixe") -> dict[str, Any] | None:
     """Coût d'achat différent (baisse, hausse, frais du site) : marge et note recalculées avec la même revente
     estimée, sans nouvel appel IA. `total` = coût réel (costs.cost_of).

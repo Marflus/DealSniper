@@ -39,7 +39,8 @@ les décisions en attente et les limites à respecter. Pour le détail technique
   une médiane collée au plafond est « tronquée » et n'écarte rien). Moins de 20 annonces : cote complétée par le repère.
   Modèle inconnu : comparaison aux annonces semblables de la même recherche (clé commençant par `~`), qui guide l'IA sans
   jamais écarter. `reference.py` : repères par modèle du catalogue, relevés le 25/12/2026 (sources dans le fichier) ;
-  `analyzer.reference_prices` de `config.yaml` passe avant. L'IA ne décide seule que sans cote ni repère.
+  `analyzer.reference_prices` de `config.yaml` passe avant, et les annonces déjà notées suivent les repères actuels à
+  l'affichage (`analyzer.revalue`). L'IA ne décide seule que sans cote ni repère.
 - **Jeux, pièces, accessoires seuls** (`utils/products.py`, réglage `filters.drop_accessories`) : écartés sans IA, sauf si
   une recherche les vise ou si leur prix est celui de l'appareil. Titres d'essai dans `tests/titres/`.
 - Règles changées : augmenter `filters.RULES_VERSION` (les écartées sont réexaminées une fois) et `market.INDEX_VERSION`

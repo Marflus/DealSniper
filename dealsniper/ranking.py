@@ -79,16 +79,22 @@ def expected_value(ad: Ad, config: dict[str, Any] | None = None) -> float | None
 
 def promise(ad: Ad, config: dict[str, Any] | None = None) -> tuple[bool, bool, float, float]:
     """Ordre d'analyse (le plus petit d'abord), utile quand le budget IA ou le plafond d'annonces s'arrête en route :
-    veilles, puis appareils les mieux placés face à leur valeur, puis pièces et accessoires. Avant, les moins chères
-    passaient d'abord : un support à 6 € devant un ThinkPad T480 à 90 €."""
+    veilles, puis appareils au meilleur bénéfice espéré, puis pièces et accessoires. Avant, les moins chères passaient
+    d'abord : un support à 6 € devant un ThinkPad T480 à 90 €."""
     cost, typical = cost_of(ad, config), expected_value(ad, config)
     accessory = is_accessory(ad.signals)
-    ratio = 1.0  # valeur inconnue : après les bonnes affaires probables, avant ce qui est trop cher
+    points = float(UNKNOWN)  # valeur inconnue : après les bonnes affaires probables, avant ce qui est trop cher
     if cost and typical and not accessory:
-        piece = 0.0 if is_working(f"{ad.title} {ad.description[:300]}") else 0.15 * typical
-        ratio = price_ratio(cost.total, max_buy(typical, piece))
+        works = is_working(f"{ad.title} {ad.description[:300]}")
+        piece = 0.0 if works else 0.15 * typical  # panne pas encore lue par l'IA : pièce et chances moyennes
+        guess = {"type_affaire": "revente_directe" if works else "reparation"}
+        reference = None if ad.market else reference_price(ad.title, config)
+        hope = prospect(ad.title, float(ad.price or 0), cost.total, typical, piece,
+                        trust_of(ad.market or {}, {}, reference), guess, limit=max_buy(typical, piece),
+                        auction=ad.price_mode == "enchere", protected=_protected(ad.source))
+        points = curve(GAIN, hope.gain) + curve(RETURN, hope.share)
     hints = [s for s in ad.signals if s != SHIP_UNKNOWN and not is_accessory([s])]
-    return (not ad.watched, accessory, round(ratio - 0.05 * min(3, len(hints)), 3), cost.total if cost else 1e9)
+    return not ad.watched, accessory, -round(points + 3 * min(3, len(hints)), 2), cost.total if cost else 1e9
 
 
 def rank_item(item: Mapping[str, Any], config: dict[str, Any] | None = None,

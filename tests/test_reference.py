@@ -60,3 +60,24 @@ def test_recent_generations_and_parts_are_not_matched():
     assert reference_price("Lenovo ThinkPad T14 Gen 5 - In Garanzia") is None
     assert reference_price("Lenovo ThinkPad T14 Gen 1 i5") == (215, 280)
     assert reference_price("Moteur complet dyson v10 (BC10)") is None
+
+
+def test_rated_ads_follow_todays_reference_prices():
+    """T480 noté quand son repère était trop haut : la revente suit le repère actuel, sans nouvel appel à l'IA."""
+    ad = Ad(title="Lenovo ThinkPad T480 i5", url="https://www.vinted.fr/items/2-x", source="vinted", price=150)
+    old = {**analyzer.make_realistic(raw(260), ad), "valeur_typique": 250, "valeur_revente_estimee": 225,
+           "marge_nette_estimee": 40}
+    new = analyzer.revalue(old, ad.to_dict())
+    assert (new["valeur_typique"], new["valeur_revente_estimee"], new["source_revente"]) == (225, 202.5, "repère")
+    assert analyzer.reprice(new, 163.2)["marge_nette_estimee"] == round(202.5 - 163.2 - 20.25, 2)
+    assert analyzer.revalue(new, ad.to_dict()) is new  # déjà à jour
+    mine = {"analyzer": {"reference_prices": [{"match": "t480", "low": 100, "high": 120}]}}
+    assert analyzer.revalue(new, ad.to_dict(), mine)["valeur_typique"] == 120  # vos repères passent avant
+
+
+def test_checked_or_free_estimates_keep_their_value():
+    ad = Ad(title="Lenovo ThinkPad T480 i5", url="https://www.vinted.fr/items/3-x", source="vinted", price=150)
+    checked = {**analyzer.make_realistic(raw(260), ad), "valeur_typique": 250, "source_revente": "analyse approfondie"}
+    free = {**checked, "source_revente": "cote", "sans_ia": True}
+    assert analyzer.revalue(checked, ad.to_dict()) is checked and analyzer.revalue(free, ad.to_dict()) is free
+    assert analyzer.revalue(None, ad.to_dict()) is None

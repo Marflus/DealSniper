@@ -329,7 +329,7 @@ def _realistic(items: list[dict]) -> dict[str, Any] | None:
     """Même calcul d'argent pour toutes les annonces affichées, quel que soit l'âge de leur analyse : coût réel (port et
     frais acheteur compris), prudence sur la revente, marge et note recalculées avec la formule actuelle.
     Renvoie la configuration utilisée (None si config.yaml est illisible)."""
-    from ..analyzer import make_realistic, reprice, sanitize_analysis
+    from ..analyzer import make_realistic, reprice, revalue, sanitize_analysis
     from ..deep import apply_to_card, refresh
     from ..models import Ad
 
@@ -345,7 +345,7 @@ def _realistic(items: list[dict]) -> dict[str, Any] | None:
             item["cost"] = cost.as_dict()
         analysis, mode = item.get("analysis"), item.get("price_mode") or "fixe"
         if analysis and analysis.get("realiste"):
-            analysis = reprice(analysis, total, mode)
+            analysis = reprice(revalue(analysis, item, config), total, mode)
         elif analysis and analysis.get("valeur_revente_estimee"):  # notée avant le garde-fou de prudence
             notes = ("facilite_reparation", "facilite_vente")
             clean = make_realistic({**sanitize_analysis(analysis), **{n: analysis[n] for n in notes if n in analysis}},

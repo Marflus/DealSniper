@@ -404,17 +404,23 @@ _STORAGE = r"(?! ?(?:ssd|emmc|hdd|nvme|m\.?2|de (?:stockage|ssd|disque)|stockage
 _BIG_RAM = re.compile(rf"\b(?:32|64) ?(?:go|gb)\b{_STORAGE}")
 _BIG_DISK = re.compile(r"(?<!hdd )(?<!disque dur )(?<!disque )\b[12] ?(?:to|tb)\b"
                        r"(?! ?(?:hdd|de disque dur|disque dur))")
+_APPLE_KEY = re.compile(r"^(?:macbook|mac mini|imac)\b.* m[1-3]$")  # version de base : 8 Go / 256 Go
+_APPLE_RAM = re.compile(rf"\b(?:16|24) ?(?:go|gb)\b{_STORAGE}|\b(?:16|24) (?:256|512|1 ?(?:to|tb))\b")  # « 16/512 »
+_APPLE_DISK = re.compile(r"\b512\b|\b[12] ?(?:to|tb)\b")
 _AS_NEW = re.compile(r"\b(?:neuf (?:sous blister|scelle|jamais)|sous blister|scellee?|jamais (?:servi|utilise|ouvert)|"
                      r"(?<!plus )(?<!pas )sous garantie|garantie? (?:jusqu|encore|\d+ (?:ans?|mois)))")
 MAX_BONUS = 0.30
 
 
+@lru_cache(maxsize=8192)  # recalculé à chaque affichage de la liste
 def spec_bonus(text: str, key: str) -> float:
     """Part à ajouter à la cote du modèle pour une configuration haut de gamme ou un appareil neuf (0 à 0,30) :
     un T480 i7 32 Go 1 To se revend plus cher que le T480 médian."""
     flat = _flat(text)
     bonus = 0.0
-    if _COMPUTER_KEY.match(key):
+    if _APPLE_KEY.match(key):
+        bonus += 0.15 * bool(_APPLE_RAM.search(flat)) + 0.10 * bool(_APPLE_DISK.search(flat))
+    elif _COMPUTER_KEY.match(key):
         if re.search(r"\b(?:i[79]|core i[79]|ryzen [79]|r[79] pro|ultra [79])\b", flat):
             bonus += 0.10
         if _BIG_RAM.search(flat) and not key.startswith("surface go"):

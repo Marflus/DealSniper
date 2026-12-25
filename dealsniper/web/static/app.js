@@ -663,7 +663,8 @@ function showDetails(uid) {
           ${tile("Achat", buy.total, "", ad.price_mode === "enchere" ? "enchère en cours" : buy.detail || "prix affiché")}
           ${tile("Achat max", ad.rank?.offer ? euros(ad.rank.offer) : "—", "", ad.rank?.offer !== ad.rank?.limit && ad.rank?.offer ? `au vendeur, soit ${euros(ad.rank.limit)} en tout` : "prix à ne pas dépasser")}
           ${tile("Revente", a.valeur_revente_estimee != null ? euros(a.valeur_revente_estimee) : "—", "", a.source_revente === "cote" ? "d'après la cote" : a.source_revente === "analyse approfondie" ? "analyse approfondie" : a.source_revente === "repère" ? "prix de référence −10 %" : a.source_revente === "semblables" ? "annonces semblables" : "prudence −10 %")}
-          ${tile("Marge nette", signed(margin), margin == null ? "" : margin >= 0 ? "pos" : "neg")}
+          ${tile("Marge nette", signed(margin), margin == null ? "" : margin >= 0 ? "pos" : "neg",
+            ad.rank?.expected == null ? "" : `espérée : ${signed(ad.rank.expected)}, risques compris`)}
         </div>
         ${notesBlock(ad)}
         <div class="d-actions">
@@ -678,7 +679,6 @@ function showDetails(uid) {
         ${ad.status === "rejected" ? `<p class="reason">Écartée par vos filtres : ${esc(ad.reason || "")}</p>` : verdictBlock(ad.rank)}
         <div class="d-cards">
           ${card("Estimation", `
-            ${row("Bénéfice espéré", ad.rank?.expected == null ? "" : `${signed(ad.rank.expected)} <small class="muted">en moyenne, risques compris</small>`)}
             ${row("Panne probable", esc(faultText(a)))}
             ${row("Pièce estimée", a.cout_piece_estime ? euros(a.cout_piece_estime) : "")}
             ${row(...quoteCells(ad.market))}
@@ -1020,12 +1020,14 @@ function loadMissingImagesIn(root) {
     card.removeAttribute("data-need-image");
     const uid = card.dataset.uid;
     imageQueue = imageQueue.then(async () => {
-      if (findAd(uid)?.image != null) return;  // déjà obtenue par un autre écran
-      const data = await api(`/api/image/${encodeURIComponent(uid)}`).catch(() => ({}));
-      const ad = findAd(uid);
-      if (ad) ad.image = data.image || "";
+      let image = findAd(uid)?.image;  // déjà obtenue par un autre écran : il reste à l'afficher
+      if (image == null) {
+        image = (await api(`/api/image/${encodeURIComponent(uid)}`).catch(() => ({}))).image || "";
+        const ad = findAd(uid);
+        if (ad) ad.image = image;
+      }
       const live = document.querySelector(`${root} [data-uid="${CSS.escape(uid)}"] .thumb .placeholder`);
-      if (data.image && live) live.outerHTML = photo(data.image);
+      if (image && live) live.outerHTML = photo(image);
     });
   });
 }

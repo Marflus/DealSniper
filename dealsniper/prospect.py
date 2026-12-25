@@ -32,8 +32,9 @@ SOLID = 8       # nombre d'annonces à partir duquel une cote est solide
 FRAGILE = 0.70  # en dessous, la valeur est à confirmer quand le prix frôle l'achat max
 
 ASKED, ASKED_BROKEN = 0.85, 0.65  # prix demandé / valeur en marche ; en panne : (prix + pièce) / valeur réparé
-KNOWN_FAULT, UNKNOWN_FAULT = 0.45, 0.25  # chances de réussir la réparation, + 5 % par point de facilité
-FOR_PARTS = 0.20  # réparation ratée : revente pour pièces, en part de la valeur
+KNOWN_FAULT, UNKNOWN_FAULT = (0.55, 0.04), (0.25, 0.05)  # chances de réparer : (base, par point de facilité)
+FOR_PARTS = 0.25   # réparation ratée : revente pour pièces, en part de la valeur…
+WASTED_PART = 0.5  # … et la pièce n'est perdue qu'une fois sur deux (on voit souvent avant de l'acheter)
 # (prix / valeur, risque) : annoncé en marche mais beaucoup trop bon marché, c'est souvent une arnaque, un défaut caché
 # ou autre chose que l'appareil. Reliés par des droites.
 TOO_CHEAP = ((0.08, 0.85), (0.15, 0.65), (0.25, 0.38), (0.35, 0.16), (0.50, 0.04), (0.65, 0.0))
@@ -87,8 +88,8 @@ def repair_odds(analysis: Mapping[str, Any]) -> float:
         return 1.0
     fault = str(analysis.get("panne_probable") or "").strip().lower()
     ease = analysis.get("facilite_reparation")
-    base = UNKNOWN_FAULT if not fault or UNKNOWN_FAULT_RE.search(fault) else KNOWN_FAULT
-    return min(0.95, base + 0.05 * float(5 if ease is None else ease))
+    base, step = UNKNOWN_FAULT if not fault or UNKNOWN_FAULT_RE.search(fault) else KNOWN_FAULT
+    return min(0.95, base + step * float(5 if ease is None else ease))
 
 
 def copy_risk(title: str, price: float, value: float) -> float:
@@ -118,7 +119,7 @@ def prospect(title: str, price: float, cost: float, typical: float, piece: float
 
     def gain(paid: float) -> float:
         done = net_margin((1 - RESALE_COSTS) * value, paid, piece)
-        failed = FOR_PARTS * value - paid - piece
+        failed = FOR_PARTS * value - paid - WASTED_PART * piece
         lost = 5.0 if protected else paid
         return (1 - risk) * (odds * done + (1 - odds) * failed) - risk * lost - trip
 

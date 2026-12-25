@@ -136,6 +136,16 @@ def test_parts_never_go_before_the_devices(config):
     assert [ad.price for ad in sorted(ads, key=promise)] == [90, 150, 6]
 
 
+def test_the_biggest_expected_profit_is_analyzed_first():
+    """Sans budget pour tout noter : 100 € espérés avant 20 €, et une valeur inconnue avant une annonce trop chère."""
+    def ad(title, price):
+        return Ad(title=title, url=f"https://www.ebay.fr/itm/{price}", source="ebay", price=price, shipping=0)
+
+    small, big = ad("Sonos One", 45), ad("MacBook Air M1", 200)
+    unknown, dear = ad("Vase ancien", 30), ad("Lenovo ThinkPad T480", 260)
+    assert sorted([dear, unknown, small, big], key=promise) == [big, small, unknown, dear]
+
+
 def test_notifications_use_the_same_order():
     from dealsniper.notifier import _rank
 
