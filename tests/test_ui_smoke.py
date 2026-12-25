@@ -66,13 +66,18 @@ def test_main_interactions(server):
 
         # Filtre restauré au rechargement → reflété dans la recherche ponctuelle, et rappelé en étiquette.
         page.click("#toggle-filters")
+        category = page.locator("#f-category option").nth(1).inner_text()
+        page.select_option("#f-category", category)
         page.select_option("#f-delivery", "ship")
         page.reload()
         page.wait_for_selector("#ads")
         assert page.input_value("#qs-delivery") == "ship"
-        sync_api.expect(page.locator("#toggle-filters")).to_have_text("Filtres (1)")
+        sync_api.expect(page.locator("#toggle-filters")).to_have_text("Filtres (2)")
         page.click("#active-filters [data-drop-filter=f-delivery]")
         assert page.input_value("#f-delivery") == page.input_value("#qs-delivery") == ""
+        page.wait_for_selector("#ads .ad", timeout=5000)
+        assert page.input_value("#f-category") == category  # liste des catégories remplie après la restauration
+        page.click("#active-filters [data-drop-filter=f-category]")
         sync_api.expect(page.locator("#active-filters")).to_be_hidden()
 
         # Zone tapée lettre par lettre : un seul rechargement, une fois la saisie finie.

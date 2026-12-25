@@ -6,13 +6,14 @@ l'outillage…) et vous prévient quand une affaire vaut le coup :
 - **à réparer** : PC vendu sans SSD, aspirateur Dyson à la batterie HS, TV sans image (rétroéclairage)… ;
 - **à revendre en l'état** : objet fonctionnel vendu nettement sous sa cote.
 
-Chaque annonce intéressante est notée par l'IA **Claude** (rentabilité, facilité de réparation, facilité de
-vente) puis envoyée sur **Telegram** ou **Discord**. Une interface web permet de tout parcourir et régler.
+Chaque annonce intéressante est notée par l'IA **Claude**, puis classée par un indice sur 100 avec un verdict clair
+(**à acheter, à vérifier, à négocier, à passer**) et le prix à proposer. Les meilleures partent sur **Telegram** ou
+**Discord** ; une interface web permet de tout parcourir, trier et régler.
 
 ```
-🎯 Dell Latitude 7490 sans SSD
-💶 Achat : 60 €
-📈 Revente : 180 € (marge +77 €) · vente 8/10
+Dell Latitude 7490 sans SSD
+💶 Achat : 60 € (≈ 69 € frais et port compris)
+📈 Revente : 180 € (marge +68 €) · vente 8/10
 🔧 Panne : SSD absent (facilité 9/10)
 🔗 Voir l'annonce
 ```
@@ -101,10 +102,10 @@ Gardez la fenêtre noire ouverte tant que vous utilisez l'interface : la fermer 
 
 | Onglet | Contenu |
 |---|---|
-| **Recherche** | recherche ponctuelle : tapez un objet précis, tous les sites le cherchent en une fois. **Critères éliminatoires** choisis avant de lancer (appliqués avant l'IA, donc gratuits) : prix min / max, état, livraison obligatoire, vendeur particulier ou pro, zone (ville + rayon en km), mots exclus, nombre maximum d'annonces analysées. Les annonces déjà écartées par d'autres critères sont réévaluées. Compte rendu final : trouvées, notées, **écartées avec leur raison**, durée, coût IA ; les résultats se filtrent ensuite comme dans l'onglet Annonces (les mots exclus s'appliquent en direct). |
+| **Recherche** | recherche ponctuelle : tapez un objet précis, tous les sites le cherchent en une fois. **Critères éliminatoires** choisis avant de lancer (appliqués avant l'IA, donc gratuits) : prix min / max, état, livraison obligatoire, vendeur particulier ou pro, zone (ville + rayon en km), mots exclus, nombre maximum d'annonces analysées. Les annonces déjà écartées par d'autres critères sont réévaluées. Compte rendu final : trouvées, notées, **écartées avec leur raison**, durée, coût IA ; les résultats se trient et se filtrent ensuite comme dans l'onglet Annonces, tri rapide compris (les mots exclus s'appliquent en direct). |
 | **Enregistrées** | recherches toutes prêtes : une liste de modèles (ex. « Mini-PC home lab » : M920q, M720q, EliteDesk…) lancés d'un coup sur tous les sites avec leurs critères (prix, état, remise, vendeur, zone, mots exclus). **▶ Lancer** pour une recherche immédiate, ou **En boucle toutes les N min** (30 min minimum) : tant que l'interface reste ouverte, la recherche est relancée toute seule, seules les **nouvelles annonces** sont analysées et les bonnes affaires partent sur **Telegram** (selon vos réglages de notifications). La carte affiche le dernier et le prochain scan. Une seule recherche à la fois ; rien ne part pendant un passage, une vérification ou une surveillance `watch` en cours (elle attend son tour). « ☆ Enregistrer » dans l'onglet Recherche en crée une. |
-| **Analyse** | collez le lien d'**une** annonce (Vinted, leboncoin, eBay, Facebook, boutique…) : **Claude Opus 5.5** (le modèle le plus avancé, réflexion poussée) lit l'annonce, examine jusqu'à 4 photos, cherche les prix de vente réels sur le web et fait le **bilan** : verdict (acheter / négocier / passer), note sur 10, modèle exact, revente réelle et achat max, points forts / faibles, **risque d'arnaque**, ce qui est visible sur les photos, **points à vérifier en main propre**, questions au vendeur, message de négociation prêt à copier, graphique des ventes. ≈ 0,15 à 0,40 $ par annonce (compté dans le budget IA du jour). Une annonce déjà vue lors d'un passage est reprise de la base ; sinon la page est lue une fois, normalement. Si le site refuse la lecture automatique (leboncoin souvent), recopiez titre, prix et description dans « Saisir les infos à la main ». Les 30 dernières analyses restent affichées. |
-| **Annonces** | toutes les annonces trouvées, 20 par page : photo, prix d'achat / revente / marge (« cote » quand la revente vient des prix réels), les 3 notes, distance. **☆** met en favori, **⊘** masque l'annonce, **i** ouvre le détail : achat / revente / marge / notes, panne, cote du marché, ville et distance, mode de remise, vendeur, **points de vigilance**, description, « Je l'ai acheté », **💬 Négocier** (message poli prêt à copier, avec le prix conseillé). **Analyse approfondie** (à la demande, quelques centimes : un modèle plus puissant + recherche web) : **verdict final** (✅ à acheter, 🤝 à négocier avec le prix à proposer, ❌ à laisser passer), **📷 examen de la photo** (état visible, défauts, photo douteuse ou de catalogue), revente réelle, prix d'achat maximum, **graphique des dernières ventes** et de la cote, liens de réparation, et sur un bouton séparé des **questions à poser au vendeur** propres au modèle. Badges : ⭐ marque recherchée, PRO (vendeur professionnel), ⬇ baisse de prix, ❌ plus en ligne. Vues Notées / Écartées / Toutes / Favoris / Masquées ; filtres par texte, site, catégorie, notes, prix, marge, **zone** (ville ou code postal + rayon), remise, vendeur (particulier / pro), période ; tri par date, note, marge, prix, facilité de vente ou distance ; **🔄 Encore en ligne ?** vérifie les annonces affichées et liste celles qui ont disparu (gratuit ; leboncoin et Facebook ne sont pas vérifiables) ; **export CSV** pour Excel. Pendant un passage, une ligne par site montre l'avancement, la durée et le coût IA, et **■ Annuler** l'arrête proprement (rien n'est perdu : les annonces non traitées reviennent au passage suivant). |
+| **Analyse** | collez le lien d'**une** annonce (Vinted, leboncoin, eBay, Facebook, boutique…) : **Claude Opus 5.5** (le modèle le plus avancé, réflexion poussée) lit l'annonce, examine jusqu'à 4 photos, cherche les prix de vente réels sur le web et fait le **bilan** : verdict et prix à proposer (« à éviter » si le risque d'arnaque est élevé), note sur 10, modèle exact, revente réelle et achat max, points forts / faibles, **risque d'arnaque**, ce qui est visible sur les photos, **points à vérifier en main propre**, questions au vendeur, message de négociation prêt à copier, graphique des ventes. ≈ 0,15 à 0,40 $ par annonce (compté dans le budget IA du jour). Une annonce déjà vue lors d'un passage est reprise de la base ; sinon la page est lue une fois, normalement. Si le site refuse la lecture automatique (leboncoin souvent), recopiez titre, prix et description dans « Saisir les infos à la main ». Les 30 dernières analyses restent affichées. |
+| **Annonces** | toutes les annonces trouvées, de la meilleure affaire à la moins bonne : voir [Trier les annonces](#trier-les-annonces). **i** (ou un clic sur la carte) ouvre la fiche : verdict et raisons, coût réel, achat max, revente, marge, panne, cote, distance, vendeur, description, « Acheté », **Négocier** (message poli prêt à copier, avec le prix à proposer). **Analyse approfondie** (à la demande, quelques centimes : un modèle plus puissant + recherche web) : revente réelle, examen de la photo, graphique des ventes et de la cote, verdict mis à jour, liens de réparation, et sur un bouton séparé des **questions à poser au vendeur**. **Encore en ligne ?** vérifie les annonces affichées et liste celles qui ont disparu (gratuit ; leboncoin et Facebook ne sont pas vérifiables) ; **Export CSV** pour Excel. Pendant un passage, une ligne par site montre l'avancement, la durée et le coût IA, et **■ Annuler** l'arrête proprement (rien n'est perdu : les annonces non traitées reviennent au passage suivant). |
 | **Achats** | vos achats (ajoutés depuis une annonce ou à la main) : prix payé, réparation, prix de revente réel, **temps passé**. Bénéfice, rentabilité, **rentabilité horaire (€/h)**, stock. Dès 3 ventes, Deal Sniper compare vos ventes réelles à ses estimations et ajuste sa prudence tout seul ; chaque vente réelle enrichit aussi la cote du modèle. **Suivi fiscal** : ventes et chiffre d'affaires de l'année, proximité des seuils de déclaration (indicatif). |
 | **Recherches** | ce que chaque site cherche. La carte **🌐 Tous les sites** contient les recherches communes, lancées partout ; chaque site peut en ajouter. |
 | **Catégories** | familles d'objets (PC portables, mini-PC, Dyson…) : mots-clés du titre, budget maximum, exclusions, signaux positifs. Une annonce hors catégorie est écartée gratuitement. |
@@ -116,11 +117,49 @@ Tout est enregistré dans votre `config.yaml` (bouton **Enregistrer** ou **Ctrl+
 Un seul passage tourne à la fois, même entre programmes : si une surveillance continue (`watch`) tourne déjà,
 « Lancer un passage » l'indique au lieu de doubler les requêtes et les notifications.
 
-**Les 3 notes** (sur 10) :
+### Trier les annonces
 
-- ⭐ **Note** : rentabilité globale. ≥ 7 = message immédiat ; 5-6 = récapitulatif « à vérifier ».
-- 🔧 **Réparation** : 10 = rien à faire ou pièce à brancher ; 7-9 = pièce standard et tournevis ; 1-3 = soudure ou panne inconnue.
-- 🔥 **Vente** : 10 = modèle très recherché qui part en quelques jours ; 1-3 = ancien ou peu demandé.
+Chaque annonce a un **verdict** et un **indice sur 100**, les mêmes sur la carte, la fiche, le tri et les
+notifications :
+
+| Verdict | Quand |
+|---|---|
+| **À acheter** | au prix affiché, la marge visée est là et rien d'inquiétant |
+| **À vérifier** | bon prix, mais un point est à contrôler d'abord : panne inconnue, prix trop beau, enchère, vendeur mal noté… |
+| **À négocier** | jusqu'à 25 % trop cher : le prix à proposer est donné |
+| **À passer** | trop cher même en négociant |
+
+- La **marge visée** est de 30 % de la revente, au moins 10 €. Tout est compté : port, frais du site (Vinted : 5 % +
+  0,70 €), pièce, et 10 % de frais à la revente.
+- L'**indice** tient compte du prix, du bénéfice en euros, de la demande, de la réparation, de la fiabilité de
+  l'estimation, des risques, de la fraîcheur, de la distance et de vos goûts (favoris, achats, masquées). Les raisons
+  sont écrites sur la carte (**+** et **−**).
+- Une annonce publiée plusieurs fois à l'identique n'a qu'une carte ; la fiche donne les liens des autres.
+
+**Tri rapide** (bouton bleu) : une annonce à la fois, de la meilleure à la moins bonne. Une annonce triée ne revient
+pas, sauf si son prix baisse.
+
+| | Clavier | Téléphone |
+|---|---|---|
+| Garder (favori) | **→** ou G | glisser à droite |
+| Masquer | **←** ou M | glisser à gauche |
+| Suivante, sans choisir | **Espace** ou ↓ | bouton Suivante |
+| Annuler le dernier choix | **Z** ou ↑ | lien Annuler |
+| Fiche complète / ouvrir l'annonce | **I** / **O** | liens en bas |
+
+**Trier et filtrer** : dix tris (meilleures affaires, bénéfice, rendement, récentes, baisses de prix, prix, demande,
+réparabilité, distance, note de l'IA), que **⇅** inverse ; affichage en cartes ou en liste. Dans la recherche, les mots
+se tapent dans n'importe quel ordre et sans accents, et `-mot` exclut (« thinkpad 16 go -batterie »). Le bouton
+**Filtres** cache les autres : catégorie, notes, prix, marge, zone (ville ou code postal + rayon), remise, vendeur, déjà
+triées ou non, période. Ceux qui sont actifs restent visibles et se retirent d'un clic.
+
+**Les 3 notes de l'IA** (sur 10) :
+
+- **Note** : rentabilité globale, plafonnée par le prix (6 au plus au-dessus de l'achat max). C'est elle qui décide des
+  messages : 8 et plus par défaut = message immédiat, 6-7 = récapitulatif « à vérifier » (réglable).
+- **Réparabilité** : 10 = rien à faire ou pièce à brancher ; 7-9 = pièce standard et tournevis ; 1-3 = soudure ou panne
+  inconnue.
+- **Demande** : 10 = modèle très recherché qui part en quelques jours ; 1-3 = ancien ou peu demandé.
 
 **En ligne de commande** (depuis le dossier, après un premier `start_ui.bat`) :
 
@@ -183,6 +222,7 @@ Tout se règle depuis l'interface ; `config.yaml` reste lisible et commenté si 
 | `filters`, `location` | mots interdits, marques recherchées (`desirable_brands`), vendu / réservé, acheteurs, prix minimum, France uniquement, `home` (votre code postal) |
 | `analyzer` | `enabled` (IA ou mode sans IA), modèle de notation, modèle de l'analyse approfondie (`deep_model`), plafond quotidien, max d'annonces analysées par passage (`max_ads_per_run`), prudence (`resale_haircut`, `auto_calibrate`), seuil de la cote (`market_min_margin`), prix d'une recherche web (`web_search_usd`, 0,01 $) |
 | `watchlist` | veille : modèles précis repérés en priorité (notifiés d'office) |
+| `fees` | frais ajoutés au prix par chaque site à l'achat (`percent`, `fixed`) et port habituel s'il n'est pas affiché (`shipping`) : Vinted 5 % + 0,70 € + ≈ 5 € de port ; leboncoin livré, estimation. Ils comptent dans le coût réel et la marge |
 | `notifier` | seuil de notification, seuil du message immédiat (`instant_min_score`), récap « à vérifier », rappel de fin d'enchère (`auction_reminder_minutes`) |
 | `network` | délai entre deux requêtes vers un même site, pause après un refus |
 
@@ -191,7 +231,8 @@ Tout se règle depuis l'interface ; `config.yaml` reste lisible et commenté si 
 À chaque passage, pour chaque site (en parallèle) :
 
 1. **recherche** des annonces récentes ;
-2. seules les **nouvelles** sont traitées (les annonces déjà vues sont mémorisées dans `data/dealsniper.db`) ;
+2. seules les **nouvelles** sont traitées (les annonces déjà vues sont mémorisées dans `data/dealsniper.db`). Une
+   annonce écartée est réexaminée gratuitement si vos réglages changent, si son prix baisse ou si son titre change ;
 3. **filtre gratuit** : doublon d'une annonce déjà vue sur un autre site, catégorie, budget, France, mots interdits,
    déjà vendue… ;
 4. **cote du marché** (gratuit) : le modèle est reconnu dans le titre (« thinkpad t480 », « dyson v10 »…) et comparé
@@ -201,11 +242,12 @@ Tout se règle depuis l'interface ; `config.yaml` reste lisible et commenté si 
 5. **fiche détaillée** des annonces retenues, les plus prometteuses d'abord et dans la limite du nombre maximum
    d'annonces analysées (les autres ne sont pas lues et reviennent au passage suivant), puis nouveau filtre sur la
    description ;
-6. **notation par Claude** par lots. Garde-fous en Python : la revente retenue est la plus basse entre la cote et
-   l'estimation de l'IA, rabotée de 10 % (ou selon vos ventes réelles), et la marge est recalculée
-   (revente − prix − pièce − 10 % de frais). Une annonce que l'IA n'arrive pas à noter (refus, réponse illisible)
+6. **notation par Claude** par lots. Garde-fous en Python : la revente s'appuie sur la cote ou sur un prix de référence
+   du modèle quand il y en a un, rabotée de 10 % (ou selon vos ventes réelles), et la marge est recalculée
+   (revente − coût réel − pièce − 10 % de frais). Une annonce que l'IA n'arrive pas à noter (refus, réponse illisible)
    est réessayée, puis abandonnée au 3e échec pour ne pas la repayer à chaque passage ;
-7. **notification** des meilleures annonces.
+7. **classement** (gratuit) : indice, verdict et prix à proposer ;
+8. **notification** des meilleures annonces, dans le même ordre.
 
 Les annonces déjà vues dont le prix baisse sont signalées (« ⬇ Baisses de prix ») avec leur marge et leur note
 recalculées au nouveau prix, sans nouvel appel à l'IA.
@@ -242,10 +284,15 @@ DealSniper/
 │   ├── progress.py             lignes de progression (terminal + interface)
 │   ├── filters.py              filtre gratuit
 │   ├── analyzer.py             notation par Claude (lots, schéma JSON, coût, garde-fous)
-│   ├── market.py               cote du marché : modèle reconnu, prix réels, doublons
+│   ├── costs.py                la règle d'argent : coût réel, marge visée, achat max, prix à proposer
+│   ├── ranking.py              classement : indice sur 100, verdict, raisons, annonces identiques
+│   ├── catalog.py              modèle reconnu dans le titre, lots, configurations
+│   ├── market.py               cote du marché : prix réels des annonces vues, doublons
+│   ├── reference.py            prix de référence de l'électronique surveillée
 │   ├── purchases.py            bénéfices et calibrage des estimations sur vos ventes réelles
 │   ├── geo.py                  distances (communes de geo.api.gouv.fr)
-│   ├── deep.py                 analyse de marché approfondie à la demande (gros modèle + web)
+│   ├── deep.py                 analyses à la demande : approfondie, et d'un lien collé (gros modèle + web)
+│   ├── link_reader.py          lecture d'une annonce à partir de son lien (onglet Analyse)
 │   ├── availability.py         « Encore en ligne ? » : annonces vendues ou supprimées
 │   ├── runlock.py              un seul passage à la fois (verrou partagé entre programmes)
 │   ├── demo.py                 fausses données pour l'aperçu (ui --demo)
@@ -255,7 +302,8 @@ DealSniper/
 │   ├── config.py, models.py    configuration, modèle d'annonce
 │   ├── sites/                  un fichier par site (base.py = interface, _template.py = modèle)
 │   ├── utils/                  prix, texte, localisation, URL
-│   └── web/                    interface : app.py (API Flask), security.py, preview.py (photos), static/
+│   └── web/                    interface : app.py (API Flask), security.py, preview.py (photos),
+│                               static/ (app.js, triage.js : tri rapide, style.css, index.html)
 ├── tests/                      pytest
 ├── deploy/                     install_homelab.sh + services systemd (veille, interface)
 └── .github/workflows/          passage planifié + tests

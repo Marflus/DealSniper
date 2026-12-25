@@ -129,7 +129,10 @@ triageBox.addEventListener("keydown", (e) => {
   e.preventDefault();
   if (!e.repeat) triageAction(action);  // touche restée enfoncée : on ne masque pas vingt annonces
 });
-triageBox.addEventListener("close", () => markQueue.then(() => renderAds(true)));
+triageBox.addEventListener("close", () => markQueue.then(() => {
+  renderAds(true);
+  if (triage.done.length) loadAds();  // relue en base : un rafraîchissement parti avant vos choix ne les efface pas
+}));
 $("#details").addEventListener("close", () => { if (triageBox.open) { drawTriage(); triageBox.focus(); } });
 
 // Téléphone : glisser la fiche à droite (garder) ou à gauche (masquer). Le défilement vertical reste normal.

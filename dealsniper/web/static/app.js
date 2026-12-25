@@ -159,6 +159,7 @@ $("#toggle-filters").addEventListener("click", () => toggleFilters(!$(".toolbar"
 function restoreFilters() {
   try {
     const values = JSON.parse(store.get("filters", "{}"));
+    if (values["f-category"]) $("#f-category").add(new Option(values["f-category"]));  // liste remplie plus tard
     FILTER_IDS.forEach((id) => { if (values[id] != null && values[id] !== "0") $("#" + id).value = values[id]; });
     if (!$("#f-sort").value) $("#f-sort").value = "reco";
     if (values.status != null) setStatus(values.status, false);
@@ -188,11 +189,12 @@ function setStatus(value, reload = true) {
   if (reload) { saveFilters(); loadAds(); }
 }
 
+// Le choix en cours reste proposé même sans aucune annonce : sinon le filtre se retirait tout seul.
 function fillSelect(id, values) {
-  const el = $(id);
-  const current = el.value;
-  el.innerHTML = el.options[0].outerHTML + [...values].sort().map((v) => `<option>${esc(v)}</option>`).join("");
-  if (values.has(current)) el.value = current;
+  const el = $(id), current = el.value;
+  const options = [...new Set([...values, current])].filter(Boolean).sort();
+  el.innerHTML = el.options[0].outerHTML + options.map((v) => `<option>${esc(v)}</option>`).join("");
+  el.value = current;
 }
 
 // ---------- Budget IA et sites ----------
