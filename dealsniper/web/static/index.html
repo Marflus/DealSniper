@@ -50,29 +50,49 @@
       <div id="setup" class="setup" hidden></div>
       <div class="toolbar">
         <div class="toolbar-row">
-          <input id="f-text" class="search" type="search" placeholder="🔍  Rechercher un modèle, une ville…">
-          <button id="toggle-filters" class="ghost mobile-only" aria-expanded="false">⚙ Filtres</button>
+          <input id="f-text" class="search" type="search" placeholder="Rechercher : modèle, ville, -mot à exclure" title="Tous les mots, dans n'importe quel ordre. « -mot » écarte les annonces qui le contiennent.">
+          <button id="toggle-filters" class="ghost" aria-expanded="false" aria-controls="filters">Filtres</button>
           <div id="f-status" class="segmented" role="group" aria-label="Annonces affichées">
             <button data-value="analyzed" class="on">Notées</button>
             <button data-value="rejected">Écartées</button>
             <button data-value="">Toutes</button>
-            <button data-value="fav" title="Annonces mises en favori">★ Favoris</button>
+            <button data-value="fav" title="Annonces que vous avez gardées">Favoris</button>
             <button data-value="hidden" title="Annonces que vous avez masquées">Masquées</button>
           </div>
-          <select id="f-sort" title="Trier">
-            <option value="reco">✨ Recommandé</option>
-            <option value="recent">Plus récentes</option>
-            <option value="score">Meilleure note</option>
-            <option value="margin">Meilleure marge</option>
-            <option value="sale">Se vend le plus vite</option>
-            <option value="price">Prix croissant</option>
-            <option value="distance">Plus proches</option>
-          </select>
         </div>
-        <div class="toolbar-row">
+        <div class="toolbar-row sort-row">
+          <div id="f-verdict" class="verdicts" role="group" aria-label="Verdict"></div>
+          <div class="sorter">
+            <label class="field" for="f-sort">Trier par</label>
+            <select id="f-sort">
+              <option value="reco">Meilleures affaires</option>
+              <option value="margin">Plus gros bénéfice</option>
+              <option value="roi">Meilleur rendement</option>
+              <option value="recent">Plus récentes</option>
+              <option value="drop">Plus fortes baisses de prix</option>
+              <option value="price">Moins chères</option>
+              <option value="sale">Plus demandées</option>
+              <option value="repair">Plus faciles à réparer</option>
+              <option value="distance">Plus proches</option>
+              <option value="score">Note de l'IA</option>
+            </select>
+            <button id="f-reverse" class="ghost" aria-pressed="false" title="Inverser l'ordre" aria-label="Inverser l'ordre">⇅</button>
+          </div>
+          <button id="triage-open" class="primary" title="Une annonce à la fois, de la meilleure à la moins bonne : garder, masquer ou passer">Tri rapide</button>
+        </div>
+        <div class="toolbar-row more">
           <div id="f-sites" class="site-chips" aria-label="Sites"></div>
+          <div class="row-end">
+            <button id="reset-filters" class="link">Réinitialiser</button>
+            <div id="f-view" class="segmented" role="group" aria-label="Affichage">
+              <button data-view="cards" class="on">Cartes</button>
+              <button data-view="list" title="Une ligne par annonce, pour en comparer beaucoup d'un coup">Liste</button>
+            </div>
+            <button id="check-ads" class="ghost" title="Vérifie si les annonces affichées (tous filtres appliqués) sont toujours en ligne — gratuit, sans IA">Encore en ligne ?</button>
+            <button id="export-csv" class="ghost" title="Toutes les annonces filtrées, ouvrable dans Excel">Export CSV</button>
+          </div>
         </div>
-        <div class="toolbar-row filters">
+        <div id="filters" class="toolbar-row filters">
           <select id="f-category"><option value="">Toutes catégories</option></select>
           <select id="f-type">
             <option value="">Réparation + revente</option>
@@ -96,17 +116,18 @@
             <option value="particulier">Particuliers</option>
             <option value="pro">Pros</option>
           </select>
-          <select id="f-days">
+          <select id="f-seen" title="Annonces déjà passées en revue dans le tri rapide">
+            <option value="">Triées ou non</option>
+            <option value="new">Pas encore triées</option>
+            <option value="seen">Déjà triées</option>
+          </select>
+          <select id="f-days" title="Période">
             <option value="1">24 heures</option>
             <option value="7" selected>7 jours</option>
             <option value="30">30 jours</option>
           </select>
         </div>
-        <div class="toolbar-row actions">
-          <button id="reset-filters" class="link">↺ Réinitialiser</button>
-          <button id="check-ads" class="ghost push" title="Vérifie si les annonces affichées (tous filtres appliqués) sont toujours en ligne — gratuit, sans IA">🔄 Encore en ligne ?</button>
-          <button id="export-csv" class="ghost" title="Toutes les annonces filtrées, ouvrable dans Excel">⬇ Export CSV</button>
-        </div>
+        <div id="active-filters" class="active-filters" hidden></div>
         <div id="check-panel" class="check-panel" hidden></div>
       </div>
       <div id="progress" class="progress" hidden></div>
@@ -147,6 +168,7 @@
       <div id="search-report" hidden></div>
       <div id="search-filters" hidden><p id="search-count" class="muted small"></p></div>
       <div id="search-results" class="grid"></div>
+      <nav id="search-pager" class="pager" hidden aria-label="Pages de résultats"></nav>
     </section>
 
     <!-- RECHERCHES ENREGISTRÉES -->
@@ -508,7 +530,18 @@
     <div id="details-body"></div>
   </dialog>
 
+  <dialog id="triage" class="triage" aria-label="Tri rapide">
+    <header>
+      <b>Tri rapide</b>
+      <span id="t-count" class="muted small"></span>
+      <button class="icon" data-t="close" title="Fermer (Échap)">✕</button>
+      <div class="t-bar"><span id="t-fill"></span></div>
+    </header>
+    <div id="t-card"></div>
+  </dialog>
+
   <div id="toast" hidden></div>
   <script src="/static/app.js"></script>
+  <script src="/static/triage.js"></script>
 </body>
 </html>

@@ -236,7 +236,8 @@ def order_key(item: Mapping[str, Any]) -> tuple[bool, float, float]:
 
 def mark_copies(items: list[dict[str, Any]]) -> None:
     """Annonce remise en ligne à l'identique sur le même site : une seule carte (`copies` : liens des autres),
-    les doublons portent `copy_of`. Un titre très court (« PS5 ») ne suffit pas à dire que c'est la même."""
+    les doublons portent `copy_of`. Un titre très court (« PS5 ») ne suffit pas à dire que c'est la même.
+    La carte gardée est celle dont vous avez déjà décidé : masquée une fois, l'annonce ne revient pas par sa copie."""
     groups: dict[tuple, list[dict[str, Any]]] = {}
     for item in items:
         title = normalize(str(item.get("title") or ""))
@@ -245,7 +246,8 @@ def mark_copies(items: list[dict[str, Any]]) -> None:
                    (item.get("seller") or {}).get("name"))
             groups.setdefault(key, []).append(item)
     for same in groups.values():
-        best, *others = sorted(same, key=order_key)
+        best, *others = sorted(same, key=lambda i: (not i.get("hidden"), bool(i.get("gone")), not i.get("favorite"),
+                                                    not i.get("reviewed"), order_key(i)))
         if others:
             best["copies"] = [{"uid": o["uid"], "url": o["url"]} for o in others]
         for other in others:

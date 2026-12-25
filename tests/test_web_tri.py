@@ -55,6 +55,33 @@ def test_one_card_for_an_ad_posted_twice(client):
     assert not any(a.get("copy_of") for a in items if a["title"] == "PS5")
 
 
+def test_hidden_ad_does_not_come_back_through_its_copy(client):
+    c, _ = client
+    store(*[deal(i, "Nintendo Switch OLED blanche", 120, location="Lyon") for i in (1, 2)])
+    shown = next(a for a in ads(c) if a.get("copies"))
+    other = shown["copies"][0]["uid"]
+    c.post(f"/api/ads/{other}/mark", json={"hidden": True})  # celle qui n'était pas affichée
+    items = {a["uid"]: a for a in ads(c)}
+    assert items[shown["uid"]]["copy_of"] == other and items[other]["hidden"]
+    # Favorite disparue : c'est l'annonce encore en vente qui reste affichée.
+    c.post(f"/api/ads/{other}/mark", json={"hidden": False, "favorite": True})
+    with Database(data_dir() / "dealsniper.db") as db:
+        db.note_listed({other: "gone"})
+    items = {a["uid"]: a for a in ads(c)}
+    assert items[other]["copy_of"] == shown["uid"] and not items[shown["uid"]].get("copy_of")
+
+
+def test_price_drop_brings_a_reviewed_ad_back(client):
+    c, _ = client
+    uid = by_title(c, T480)["uid"]
+    c.post(f"/api/ads/{uid}/mark", json={"reviewed": True})
+    with Database(data_dir() / "dealsniper.db") as db:
+        db.record_price_drops({uid: 89}, 15)  # baisse insignifiante
+        assert by_title(c, T480)["reviewed"] is True
+        db.record_price_drops({uid: 70}, 15)
+    assert by_title(c, T480)["reviewed"] is False and by_title(c, T480)["price_drop"]["to"] == 70
+
+
 def test_reviewed_mark_is_kept(client):
     c, _ = client
     uid = by_title(c, T480)["uid"]

@@ -7,14 +7,17 @@ Aucun appel réseau : des annonces et des achats fictifs sont écrits dans une b
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
+from itertools import count
 
 from .db import Database
 from .models import Ad
 
 
 def _ad(title, source, price, score, rep, vente, *, type_="reparation", panne="", location="Lyon 69003",
-        resale=None, piece=0, category="PC portables pros", market=None, status="analyzed", reason=None):
+        resale=None, piece=0, category="PC portables pros", market=None, status="analyzed", reason=None, description="",
+        seller=None, shipping=None, price_mode="fixe", hours=5, before=None):
+    """Annonce fictive. `hours` : repérée il y a tant d'heures ; `before` : prix avant une baisse."""
     analysis = None
     if status == "analyzed":
         analysis = {
@@ -25,31 +28,75 @@ def _ad(title, source, price, score, rep, vente, *, type_="reparation", panne=""
             "source_revente": "cote" if market else "ia",
             "marge_nette_estimee": None if resale is None else round(resale - price - piece - 0.1 * resale),
         }
-    ad = Ad(title=title, url=f"https://www.{source}.fr/annonce-demo/{abs(hash(title)) % 100000}", source=source,
-            price=price, location=location, category=category, image="", price_mode="fixe",
-            market=market, analysis=analysis)
-    return ad, status, reason
+    number = next(_numbers)
+    ad = Ad(title=title, url=f"https://www.{source}.fr/annonce-demo/{number}", source=source, price=price,
+            shipping=shipping, description=description, location=location, category=category, image="",
+            price_mode=price_mode, seller=seller, market=market, analysis=analysis)
+    return ad, status, reason, hours, before
 
+
+def _cote(model, median, count, source="annonces"):
+    return {"model": model, "median": median, "count": count, "source": source}
+
+
+_numbers = count(1)
+_DIRECT = {"type_": "revente_directe"}
 
 DEMO_ADS = [
     _ad("Lenovo ThinkPad T480 i5 8 Go — sans SSD", "ebay", 85, 8, 9, 8, panne="SSD absent", resale=200, piece=25,
-        location="Lyon 69003", market={"model": "thinkpad t480", "median": 220, "count": 18, "source": "annonces"}),
-    _ad("MacBook Air M1 2020 — comme neuf, vente rapide", "leboncoin", 420, 7, None, 9, type_="revente_directe",
-        resale=560, location="Villeurbanne 69100", category="PC portables grand public",
-        market={"model": "macbook air m1", "median": 640, "count": 11, "source": "ebay"}),
+        market=_cote("thinkpad t480", 220, 18), shipping=0, seller={"name": "reconditech", "positive_pct": 99.4,
+                                                                    "reviews": 1534, "type": "pro"},
+        description="Écran Full HD sans rayure, clavier AZERTY, batterie à 81 %. Vendu sans SSD ni chargeur."),
+    _ad("MacBook Air M1 2020 — comme neuf, vente rapide", "leboncoin", 420, 7, None, 9, **_DIRECT, resale=560,
+        location="Villeurbanne 69100", category="PC portables grand public", hours=20,
+        market=_cote("macbook air m1", 640, 11, "ebay"), seller={"name": "Karim", "type": "particulier"},
+        description="MacBook Air M1 256 Go, 87 cycles, boîte et chargeur. Je déménage, à prendre rapidement."),
     _ad("Dyson V10 Absolute — batterie HS", "vinted", 60, 7, 8, 9, panne="batterie à changer", resale=140, piece=35,
-        location="Paris 75015", category="Aspirateurs Dyson & robots"),
+        location="France", category="Aspirateurs Dyson & robots", hours=30,
+        description="État : Satisfaisant | Marque : Dyson. S'arrête au bout de 10 secondes, batterie à remplacer."),
     _ad("Sonos One (Gen 2) — ne s'allume plus", "leboncoin", 55, 5, 4, 7, panne="alimentation", resale=110, piece=20,
-        location="Laon 02000", category="Enceintes & audio"),
+        location="Laon 02000", category="Enceintes & audio", hours=60,
+        description="Enceinte Sonos One noire. Ne s'allume plus depuis un orage. Vendue en l'état."),
     _ad("HP EliteBook 840 G5 — écran à changer", "ebay", 70, 6, 6, 6, panne="dalle fissurée", resale=170, piece=45,
-        location="Nantes 44000"),
-    _ad("Nintendo Switch OLED — occasion, sous la cote", "vinted", 150, 8, None, 9, type_="revente_directe",
-        resale=230, location="Lyon 69007", category="Consoles",
-        market={"model": "switch oled", "median": 260, "count": 23, "source": "annonces"}),
+        location="Nantes 44000", shipping=9.9, hours=80,
+        description="i5-8350U, 8 Go, SSD 256 Go. Dalle fissurée en bas à gauche, fonctionne sur écran externe."),
+    _ad("Nintendo Switch OLED — occasion, sous la cote", "vinted", 105, 8, None, 9, **_DIRECT, resale=234,
+        location="France", category="Consoles", market=_cote("switch oled", 260, 23), hours=1,
+        description="État : Très bon état | Marque : Nintendo. Console, dock et manettes, très peu servie."),
     _ad("Lenovo ThinkCentre M720q — sans disque", "ebay", 45, 9, 9, 7, panne="disque absent", resale=120, piece=15,
-        location="Bron 69500", category="Mini-PC"),
+        location="Bron 69500", category="Mini-PC", shipping=6.9, hours=3,
+        description="i5-8400T, 8 Go de RAM, alimentation fournie. Sans disque dur. Lot de fin de parc testé."),
     _ad("Canapé d'angle convertible", "leboncoin", 120, None, None, None, status="rejected",
-        reason="hors catégorie", location="Lyon 69003", category=None),
+        reason="hors catégorie", category=None),
+    _ad("Lenovo ThinkPad X1 Carbon Gen 6 i7 16 Go", "leboncoin", 190, 6, None, 8, **_DIRECT, resale=288, before=240,
+        location="Grenoble 38000", market=_cote("thinkpad x1 carbon gen 6", 320, 14), hours=100,
+        seller={"name": "Julie", "type": "particulier"},
+        description="X1 Carbon 6e génération, i7-8650U, 16 Go, SSD 512 Go. Bon état, coque un peu marquée."),
+    _ad("Casque Sony WH-1000XM4 noir", "vinted", 95, 7, None, 9, **_DIRECT, resale=162, location="France",
+        category="Enceintes & audio", hours=10, description="État : Très bon état | Marque : Sony. Avec son étui."),
+    _ad("Casque Sony WH-1000XM4 noir", "vinted", 95, 7, None, 9, **_DIRECT, resale=162, location="France",
+        category="Enceintes & audio", hours=11, description="État : Très bon état | Marque : Sony. Avec son étui."),
+    _ad("Dyson V11 — ne charge plus, cause inconnue", "leboncoin", 40, 6, 6, 9, panne="panne inconnue", resale=170,
+        piece=45, location="Lyon 69008", category="Aspirateurs Dyson & robots", hours=7,
+        description="Dyson V11 avec 4 accessoires, il ne charge plus. Je ne sais pas d'où vient le problème."),
+    _ad("Steam Deck 256 Go", "ebay", 140, 7, None, 9, **_DIRECT, resale=270, price_mode="enchere", shipping=8.5,
+        category="Consoles", location="Lille 59000", hours=9, market=_cote("steam deck", 300, 16),
+        description="Steam Deck 256 Go, chargeur et housse d'origine. Fin de l'enchère demain soir."),
+    _ad("PC portable gamer MSI GF63 GTX 1650", "facebook", 230, 6, None, 7, **_DIRECT, resale=340,
+        location="Vénissieux", category="PC portables grand public", hours=14),
+    _ad("AirPods Pro 2 — neufs sous blister", "vinted", 25, 7, None, 10, **_DIRECT, resale=150, location="France",
+        category="Enceintes & audio", hours=2,
+        description="État : Neuf avec étiquette | Marque : Apple. Jamais ouverts."),
+    _ad("Sony A6000 boîtier seul, 9 000 déclenchements", "leboncoin", 175, 8, None, 7, **_DIRECT, resale=290,
+        location="Lyon 69006", category="Appareils photo", market=_cote("sony a6000", 330, 12), hours=26,
+        seller={"name": "Photo Rhône", "type": "pro"},
+        description="Boîtier A6000 noir, capteur propre, 2 batteries et chargeur. Garantie 3 mois."),
+    _ad("Apple Watch SE 2 44 mm GPS", "leboncoin", 170, 3, None, 8, **_DIRECT, resale=160, location="Dijon 21000",
+        category="Montres connectées", hours=50, description="Achetée il y a un an, facture disponible, prix ferme."),
+    _ad("Coque iPhone 13 transparente", "vinted", 4, None, None, None, status="rejected", reason="accessoire seul",
+        location="France", category="Téléphones"),
+    _ad("MacBook Pro 13 2017 verrouillé iCloud", "leboncoin", 80, None, None, None, status="rejected",
+        reason="mot exclu : icloud", location="Paris 75015", category="PC portables grand public"),
 ]
 
 DEMO_PURCHASES = [
@@ -74,11 +121,17 @@ def seed(db: Database) -> None:
     from .filters import BRAND_SIGNAL
     from .utils.text import first_keyword, normalize
 
-    for i, (ad, status, reason) in enumerate(DEMO_ADS):
+    for i, (ad, status, reason, hours, before) in enumerate(DEMO_ADS):
         brand = first_keyword(normalize(ad.title), DESIRABLE_BRANDS)
-        if brand and status == "analyzed":  # comme le vrai filtre : badge ⭐ « marque recherchée »
-            ad.signals = [*ad.signals, f"{BRAND_SIGNAL} {brand}"]
+        if brand and status == "analyzed":  # comme le vrai filtre : signal « marque recherchée »
+            ad.signals = [f"{BRAND_SIGNAL} {brand}"]
+        price, ad.price = ad.price, before or ad.price
         asyncio.run(db.remember(ad, status, reason=reason))
+        found = (datetime.now(UTC) - timedelta(hours=hours)).isoformat(timespec="seconds")
+        db._sql("UPDATE seen SET first_seen = ?, seen_at = ? WHERE uid = ?", (found, found, ad.uid))
+        if before:
+            db.record_price_drops({ad.uid: price}, 15)
+        ad.price = price
         if i in (0, 2):  # un favori, pour montrer la vue « Favoris »
             db.mark(ad.uid, favorite=True)
     today = date.today()

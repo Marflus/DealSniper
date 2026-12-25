@@ -363,6 +363,8 @@ class Database:
                               "url": ad.get("url", ""), "from": ref, "to": new, "pct": round(100 * fall / ref),
                               "margin": (ad.get("analysis") or {}).get("marge_nette_estimee")})
         self._many("UPDATE seen SET data = ?, score = ? WHERE uid = ?", updates)
+        # Déjà passée dans le tri rapide : à revoir, puisque son prix a baissé (masquée : elle le reste).
+        self._many("UPDATE seen SET reviewed = 0 WHERE uid = ?", [(drop["uid"],) for drop in drops])
         return drops
 
     def set_availability(self, statuses: dict[str, str], checked_at: str) -> None:

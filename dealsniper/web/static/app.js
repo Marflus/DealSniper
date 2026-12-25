@@ -4,7 +4,7 @@ const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const euros = (v) => (v == null ? "?" : `${Number(v).toLocaleString("fr-FR", { maximumFractionDigits: 0 })} €`);
 const FILTER_IDS = ["f-text", "f-category", "f-type", "f-score", "f-ease", "f-sale", "f-price", "f-margin", "f-near", "f-distance",
-  "f-delivery", "f-seller", "f-days", "f-sort"];
+  "f-delivery", "f-seller", "f-seen", "f-days", "f-sort"];
 const SEARCH_FIELDS = { common: ["query", "condition", "max_price"], ebay: ["query", "condition", "max_price"], leboncoin: ["query", "category", "max_price"],
                         default: ["query", "max_price"] };
 const LBC_CATEGORIES = { "": "Toutes catégories", 15: "Informatique", 43: "Consoles & jeux vidéo", 16: "Image & son", 21: "Bricolage" };
@@ -27,12 +27,14 @@ function siteLogo(site, size = 16) {
 
 let allAds = [];
 let geoState = "";  // distances : ok / chargement / erreur / inactif
-let preferences = {};  // goût appris par catégorie (favoris − masquées)
 let status = "analyzed";
-let selectedSites = new Set();  // vide = tous les sites
+let selectedSites = new Set();     // vide = tous les sites
+let selectedVerdicts = new Set();  // vide = tous les verdicts
+let sortReversed = false;
 let settings = null;
 let running = false;  // un passage (ou une recherche ponctuelle) est en cours
 let searchQuery = "", searchPoll = null, searchResults = [];  // recherche ponctuelle
+const findAd = (uid) => allAds.find((x) => x.uid === uid) || searchResults.find((x) => x.uid === uid);
 
 // Préférences du navigateur (onglet, thème, filtres…) : le stockage peut être indisponible
 // (navigation privée, données bloquées) ; l'interface fonctionne alors sans mémoire.
@@ -112,6 +114,7 @@ function showTab(tab) {
   else if (tab === "stats") loadStats();
   else if (!["ads", "search"].includes(tab) && !settings) loadSettings();
   if (tab === "saved") refreshLoops();
+  if (["ads", "search"].includes(tab) && allAds.length + searchResults.length) renderAds(true);
   store.set("tab", tab);
 }
 document.querySelectorAll(".tab").forEach((btn) => btn.addEventListener("click", () => showTab(btn.dataset.tab)));
@@ -141,30 +144,43 @@ setTheme(document.documentElement.dataset.theme || "");
 // ---------- Filtres (mémorisés dans le navigateur) ----------
 function saveFilters() {
   const values = Object.fromEntries(FILTER_IDS.map((id) => [id, $("#" + id).value]));
-  store.set("filters", JSON.stringify({ ...values, status, sites: [...selectedSites] }));
+  store.set("filters", JSON.stringify({ ...values, status, sites: [...selectedSites], verdicts: [...selectedVerdicts],
+    reversed: sortReversed }));
 }
 
-// Téléphone : filtres repliés derrière un bouton qui indique combien sont actifs.
-function countActiveFilters() {
-  const active = FILTER_IDS.filter((id) => id !== "f-sort" && id !== "f-days" && id !== "f-text" && $("#" + id).value).length
-    + (selectedSites.size ? 1 : 0);
-  $("#toggle-filters").textContent = active ? `⚙ Filtres (${active})` : "⚙ Filtres";
-}
-$("#toggle-filters").addEventListener("click", () => {
-  const open = $(".toolbar").classList.toggle("open");
+// Filtres détaillés repliés derrière un bouton ; ceux qui sont actifs restent visibles en étiquettes.
+function toggleFilters(open) {
+  $(".toolbar").classList.toggle("open", open);
   $("#toggle-filters").setAttribute("aria-expanded", open);
-});
-document.querySelector(".toolbar").addEventListener("change", countActiveFilters);
-document.querySelector(".toolbar").addEventListener("click", () => setTimeout(countActiveFilters));
+  store.set("filters-open", open ? "1" : "");
+}
+$("#toggle-filters").addEventListener("click", () => toggleFilters(!$(".toolbar").classList.contains("open")));
 
 function restoreFilters() {
   try {
     const values = JSON.parse(store.get("filters", "{}"));
     FILTER_IDS.forEach((id) => { if (values[id] != null && values[id] !== "0") $("#" + id).value = values[id]; });
+    if (!$("#f-sort").value) $("#f-sort").value = "reco";
     if (values.status != null) setStatus(values.status, false);
     selectedSites = new Set(values.sites || []);
+    selectedVerdicts = new Set(values.verdicts || []);
+    setReversed(!!values.reversed);
   } catch (e) { /* idem */ }
 }
+
+function setReversed(on) {
+  sortReversed = on;
+  $("#f-reverse").classList.toggle("on", on);
+  $("#f-reverse").setAttribute("aria-pressed", on);
+}
+
+// Cartes (photos) ou liste (une ligne par annonce, pour en comparer beaucoup d'un coup).
+function setView(view) {
+  document.querySelectorAll("#ads, #search-results").forEach((el) => el.classList.toggle("list", view === "list"));
+  document.querySelectorAll("#f-view button").forEach((b) => b.classList.toggle("on", b.dataset.view === view));
+  store.set("view", view);
+}
+$("#f-view").addEventListener("click", (e) => { const b = e.target.closest("[data-view]"); if (b) setView(b.dataset.view); });
 
 function setStatus(value, reload = true) {
   status = value;
@@ -344,65 +360,225 @@ async function loadAds() {
   }
 }
 
-function filteredAds(source = allAds) {
-  const text = $("#f-text").value.trim().toLowerCase();
-  const category = $("#f-category").value, type = $("#f-type").value;
-  const minScore = Number($("#f-score").value || 0);
-  const minEase = Number($("#f-ease").value || 0);
-  const minSale = Number($("#f-sale").value || 0);
-  const maxPrice = $("#f-price").value === "" ? null : Number($("#f-price").value);
-  const minMargin = $("#f-margin").value === "" ? null : Number($("#f-margin").value);
-  const maxDistance = $("#f-distance").value === "" ? null : Number($("#f-distance").value);
-  const deliveryMode = $("#f-delivery").value;
-  const sellerType = $("#f-seller").value;
+// ---------- Filtrer et trier ----------
+// Minuscules sans accents, pour comparer des textes.
+const normalizeFr = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+const costOf = (ad) => ad.cost?.total ?? ad.total_price ?? ad.price;  // port et frais acheteur compris
+const marginOf = (ad) => ad.rank?.margin ?? (ad.analysis || {}).marge_nette_estimee;
+const numberIn = (id) => ($(id).value === "" ? null : Number($(id).value));
 
-  const ads = source.filter((ad) => {
+// « t480 i5 -batterie » : tous les mots, dans n'importe quel ordre et sans accents ; « -mot » exclut.
+function textMatcher(raw) {
+  const words = normalizeFr(raw).split(/\s+/).filter(Boolean);
+  const wanted = words.filter((w) => !w.startsWith("-"));
+  const banned = words.filter((w) => /^-./.test(w))
+    .map((w) => new RegExp(`(^|[^a-z0-9])${w.slice(1).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
+  return (ad) => {
+    ad._text ??= normalizeFr([ad.title, ad.description, ad.location, ad.category, siteName(ad.source)].join(" "));
+    return wanted.every((w) => ad._text.includes(w)) && !banned.some((re) => re.test(ad._text));
+  };
+}
+
+// Annonces qui passent tous les filtres, sauf le verdict (les pastilles de verdict sont comptées sur cette base).
+function matchingAds(source = allAds) {
+  const matchesText = textMatcher($("#f-text").value);
+  const category = $("#f-category").value, type = $("#f-type").value, mode = $("#f-delivery").value;
+  const sellerType = $("#f-seller").value, seen = $("#f-seen").value;
+  const minScore = numberIn("#f-score"), minEase = numberIn("#f-ease"), minSale = numberIn("#f-sale");
+  const maxPrice = numberIn("#f-price"), minMargin = numberIn("#f-margin"), maxDistance = numberIn("#f-distance");
+  const list = source === allAds ? status : "analyzed";  // « Écartées », « Favoris »… : onglet Annonces seulement
+  const own = list === "fav" || list === "hidden";       // vos listes : jamais de copie regroupée
+
+  return source.filter((ad) => {
     const a = ad.analysis || {};
-    if (status === "fav" ? !ad.favorite : status === "hidden" ? !ad.hidden : ad.hidden) return false;
-    if (maxDistance != null && (ad.distance_km ?? Infinity) > maxDistance) return false;
-    if (deliveryMode && delivery(ad).mode !== deliveryMode) return false;
-    if (sellerType && ad.seller?.type && ad.seller.type !== sellerType) return false;  // type inconnu : gardée
-    if (text && !`${ad.title} ${ad.description} ${ad.location} ${ad.category}`.toLowerCase().includes(text)) return false;
+    if (list === "fav" ? !ad.favorite : list === "hidden" ? !ad.hidden : ad.hidden) return false;
+    if (ad.copy_of && !own) return false;  // même annonce remise en ligne : une seule carte
     if (selectedSites.size && !selectedSites.has(ad.source)) return false;
     if (category && ad.category !== category) return false;
     if (type && a.type_affaire !== type) return false;
-    if (minScore && (ad.score ?? 0) < minScore) return false;
-    if (minEase && (a.facilite_reparation ?? 0) < minEase) return false;
-    if (minSale && (a.facilite_vente ?? 0) < minSale) return false;
-    if (maxPrice != null && (ad.total_price ?? Infinity) > maxPrice) return false;
-    if (minMargin != null && (a.marge_nette_estimee ?? -Infinity) < minMargin) return false;
-    return true;
+    if (mode && delivery(ad).mode !== mode) return false;
+    if (sellerType && ad.seller?.type && ad.seller.type !== sellerType) return false;  // type inconnu : gardée
+    if (seen && (seen === "new") !== !(ad.reviewed || ad.favorite)) return false;
+    if (minScore != null && (ad.score ?? 0) < minScore) return false;
+    if (minEase != null && (a.facilite_reparation ?? 0) < minEase) return false;
+    if (minSale != null && (a.facilite_vente ?? 0) < minSale) return false;
+    if (maxPrice != null && (costOf(ad) ?? Infinity) > maxPrice) return false;
+    if (minMargin != null && (marginOf(ad) ?? -Infinity) < minMargin) return false;
+    if (maxDistance != null && (ad.distance_km ?? Infinity) > maxDistance) return false;
+    return matchesText(ad);
   });
-
-  const margin = (ad) => (ad.analysis || {}).marge_nette_estimee ?? -1e9;
-  const pref = (ad) => Math.max(-3, Math.min(3, preferences[ad.category] || 0));  // goût appris, borné
-  const reco = (ad) => (ad.score ?? 0) + 0.6 * pref(ad);  // note ajustée par vos favoris / masquées
-  const sorters = {
-    reco: (x, y) => reco(y) - reco(x) || margin(y) - margin(x),
-    recent: (x, y) => (y.seen_at || "").localeCompare(x.seen_at || ""),
-    score: (x, y) => (y.score ?? -1) - (x.score ?? -1),
-    margin: (x, y) => margin(y) - margin(x),
-    sale: (x, y) => ((y.analysis || {}).facilite_vente ?? -1) - ((x.analysis || {}).facilite_vente ?? -1) || margin(y) - margin(x),
-    price: (x, y) => (x.total_price ?? 1e9) - (y.total_price ?? 1e9),
-    distance: (x, y) => (x.distance_km ?? 1e9) - (y.distance_km ?? 1e9),
-  };
-  const order = sorters[$("#f-sort").value] || sorters.recent;
-  // Annonces vérifiées « plus en ligne » toujours en bas, quel que soit le tri (vendues : rien à acheter).
-  return ads.sort((x, y) => (!!x.gone - !!y.gone) || order(x, y));
 }
 
-// Les 3 notes, sous les prix : rentabilité (note IA), facilité de réparation, facilité de vente.
-function scoreRow(ad) {
-  const a = ad.analysis || {};
-  const level = (v) => (v == null ? "none" : v >= 7 ? "good" : v >= 5 ? "mid" : "low");
-  const cell = (value, icon, label, title) => `<div class="sc ${level(value)}" title="${title}">
-      <span>${icon} ${label}</span><b>${value == null ? "—" : `${value}<small>/10</small>`}</b></div>`;
-  const repair = a.type_affaire === "revente_directe" ? null : a.facilite_reparation;
-  return `<div class="scores">
-    ${cell(ad.score, "⭐", "Note", "Note de rentabilité donnée par l'IA")}
-    ${cell(repair, "🔧", "Réparation", a.type_affaire === "revente_directe" ? "Revente directe : rien à réparer" : "Facilité de réparation (10 = rien ou presque à faire)")}
-    ${cell(a.facilite_vente, "🔥", "Vente", "Facilité de vente (10 = très recherché, part en quelques jours)")}
+// Tris : valeur comparée et sens naturel (1 = la plus petite d'abord, −1 = la plus grande).
+const SORTS = {
+  reco: [(ad) => ad.rank?.order, -1],
+  margin: [marginOf, -1],
+  roi: [(ad) => (marginOf(ad) != null && costOf(ad) > 0 ? marginOf(ad) / costOf(ad) : null), -1],
+  recent: [(ad) => Date.parse(ad.first_seen || ad.seen_at), -1],
+  drop: [(ad) => (ad.price_drop ? 1 - ad.price_drop.to / ad.price_drop.from : null), -1],
+  score: [(ad) => ad.score, -1],
+  sale: [(ad) => (ad.analysis || {}).facilite_vente, -1],
+  repair: [(ad) => (ad.analysis?.type_affaire === "revente_directe" ? 10 : ad.analysis?.facilite_reparation), -1],
+  price: [costOf, 1],
+  distance: [(ad) => ad.distance_km, 1],
+};
+
+// Toujours en bas : les annonces disparues, puis celles dont la valeur est inconnue. À égalité : la mieux classée d'abord.
+function sortAds(ads) {
+  const [value, natural] = SORTS[$("#f-sort").value] || SORTS.reco;
+  const direction = sortReversed ? -natural : natural;
+  const known = (v) => v != null && !Number.isNaN(v);
+  const rank = (ad) => ad.rank?.order ?? -1;
+  return ads.map((ad) => [ad, value(ad)])
+    .sort(([x, a], [y, b]) => (!!x.gone - !!y.gone) || (known(b) - known(a))
+      || (known(a) ? direction * (a - b) : 0) || rank(y) - rank(x))
+    .map(([ad]) => ad);
+}
+
+const verdictOf = (ad) => (ad.status === "rejected" ? "" : ad.rank?.verdict || "");
+const verdictsHidden = () => status === "rejected" && !onSearchTab();  // annonces écartées : pas de verdict
+const sortMatching = (ads) =>
+  sortAds(ads.filter((ad) => verdictsHidden() || !selectedVerdicts.size || selectedVerdicts.has(verdictOf(ad))));
+
+const onSearchTab = () => !$("#tab-search").hidden;
+// Résultats de la recherche ponctuelle, sans ceux qui contiennent un mot exclu.
+const excludedWords = () => $("#qs-exclude").value.split(",").map((w) => normalizeFr(w).trim()).filter(Boolean);
+function searchList() {
+  const excluded = excludedWords();
+  return searchResults.filter((a) => !excluded.some((w) => normalizeFr(`${a.title} ${a.description || ""}`).includes(w)));
+}
+// Liste affichée (onglet Annonces ou Recherche), filtrée et triée : tri rapide, vérification et export portent dessus.
+const shownAds = () => sortMatching(matchingAds(onSearchTab() ? searchList() : allAds));
+const toReview = (ads) => ads.filter((ad) => !ad.reviewed && !ad.favorite && !ad.gone);
+
+// Pastilles de verdict, avec leur nombre : le premier tri, en un clic.
+const VERDICTS = [["acheter", "À acheter"], ["verifier", "À vérifier"], ["negocier", "À négocier"], ["passer", "À passer"]];
+function renderVerdicts(ads) {
+  const chip = (value, label, count, on) => `<button type="button" class="chip ${value ? `v-${value}` : ""} ${on ? "on" : ""}"
+    data-verdict="${value}" aria-pressed="${on}">${value ? "<i></i>" : ""}${label} <b>${count}</b></button>`;
+  $("#f-verdict").hidden = verdictsHidden();
+  $("#f-verdict").innerHTML = chip("", "Tout", ads.length, !selectedVerdicts.size)
+    + VERDICTS.map(([value, label]) =>
+      chip(value, label, ads.filter((ad) => verdictOf(ad) === value).length, selectedVerdicts.has(value))).join("");
+}
+$("#f-verdict").addEventListener("click", (e) => {
+  const value = e.target.closest("[data-verdict]")?.dataset.verdict;
+  if (value == null) return;
+  if (!value) selectedVerdicts.clear();
+  else if (!selectedVerdicts.delete(value)) selectedVerdicts.add(value);
+  saveFilters();
+  renderAds();
+});
+
+// ---------- Carte d'une annonce ----------
+const signed = (v) => (v == null ? "—" : `${v >= 0 ? "+" : "−"}${euros(Math.abs(v))}`);
+const tone = (v) => (v == null ? "" : v >= 7 ? "good" : v >= 5 ? "mid" : "bad");
+
+// Coût réel de l'achat : « ≈ 163 € », et son détail « 150 € + 8 € de frais + ≈ 5 € de port ».
+function buyText(ad) {
+  const c = ad.cost;
+  if (!c) return { total: euros(ad.total_price ?? ad.price), detail: "" };
+  const extra = [c.fees >= 1 ? `${euros(c.fees)} de frais` : "", c.shipping ? `${c.estimated ? "≈ " : ""}${euros(c.shipping)} de port` : ""]
+    .filter(Boolean);
+  return { total: `${c.estimated ? "≈ " : ""}${euros(c.total)}`, detail: extra.length ? `${euros(ad.price)} + ${extra.join(" + ")}` : "" };
+}
+
+// Ce qu'il faut faire, en quelques mots (la phrase complète est dans la fiche).
+function cardAdvice(ad) {
+  const r = ad.rank;
+  if (ad.status === "rejected") return `<div class="advice reason">Écartée : ${esc(ad.reason || "")}</div>`;
+  if (!r) return "";
+  const text = ad.price_mode === "enchere" && r.offer && r.verdict !== "passer" ? `Enchérir jusqu'à <b>${euros(r.offer)}</b>`
+    : r.verdict === "negocier" && r.offer ? `Proposez <b>${euros(r.offer)}</b>`
+    : r.verdict === "verifier" && r.check ? `À contrôler : <b>${esc(r.check)}</b>`
+    : r.verdict === "verifier" ? `<b>${esc(r.headline)}</b>`
+    : r.offer ? `Achat max <b>${euros(r.offer)}</b>` : "Aucune marge possible";
+  return `<div class="advice v-${r.verdict}" title="${esc(r.advice)}">${text}</div>`;
+}
+
+function reasons(ad, plus = 2, minus = 2) {
+  const r = ad.rank || {};
+  const line = (kind) => (text) => `<li class="${kind}">${esc(text)}</li>`;
+  return [...(r.plus || []).slice(0, plus).map(line("plus")),
+    ...(r.minus || []).filter((text) => text !== r.check).slice(0, minus).map(line("minus"))].join("");
+}
+
+const noPhoto = '<span class="placeholder">Sans photo</span>';
+const photo = (url) => `<img src="${esc(url)}" alt="" loading="lazy" referrerpolicy="no-referrer"
+  onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'placeholder',textContent:'Sans photo'}))">`;
+
+function verdictBadge(ad) {
+  const r = ad.rank;
+  if (!r || ad.status === "rejected") return "";
+  return `<span class="v-badge v-${r.verdict}" title="Indice d'intérêt ${r.index}/100 : prix, bénéfice, facilité de revente, risques"><b>${r.index}</b>${esc(r.label)}</span>`;
+}
+
+// Site, ville ou distance, remise, ancienneté.
+function siteLine(ad) {
+  const parts = [ad.distance_km != null ? `${ad.distance_km} km` : cleanPlace(ad.location), delivery(ad).short,
+    ad.first_seen ? timeAgo(ad.first_seen) : "", ad.reviewed ? "déjà triée" : ""].filter(Boolean).map(esc);
+  const pro = ad.seller?.type === "pro" ? '<span class="pro-badge" title="Vendeur professionnel">PRO</span>' : "";
+  return `<div class="site-line">${siteLogo(ad.source, 14)} <span>${esc(siteName(ad.source))}</span>${pro}<span>· ${parts.join(" · ")}</span></div>`;
+}
+
+const RESALE_SOURCE = { cote: ["cote", "D'après la cote réelle du modèle (prix des annonces en état de marche)"],
+  "repère": ["repère", "Prix de référence du modèle, raboté de 10 % par prudence"],
+  "analyse approfondie": ["vérifiée", "Prix réels vérifiés par l'analyse approfondie"] };
+
+// Achat (port et frais compris), revente, marge.
+function statsBlock(ad) {
+  const a = ad.analysis || {}, buy = buyText(ad), margin = marginOf(ad);
+  const [source, why] = RESALE_SOURCE[a.source_revente] || ["", "Estimation de l'IA, rabotée de 10 % par prudence"];
+  return `<div class="stats">
+    <div title="${esc(buy.detail || "Prix affiché")}"><span>Achat</span><b>${buy.total}</b><small>${buy.detail ? `affiché ${euros(ad.price)}` : ad.price_mode === "enchere" ? "enchère" : ""}</small></div>
+    <div title="${why}"><span>Revente</span><b>${a.valeur_revente_estimee != null ? euros(a.valeur_revente_estimee) : "—"}</b><small>${source}</small></div>
+    <div class="${margin == null ? "" : margin >= 0 ? "pos" : "neg"}" title="Bénéfice net : revente − achat − pièce − 10 % de frais"><span>Marge</span><b>${signed(margin)}</b><small></small></div>
   </div>`;
+}
+
+// Les trois notes sur 10.
+function notesBlock(ad) {
+  const a = ad.analysis;
+  if (!a) return "";
+  const direct = a.type_affaire === "revente_directe";
+  const note = (label, value, title) => `<span title="${title}">${label} <b class="${tone(value)}">${value ?? "—"}</b></span>`;
+  return `<div class="notes">${note("Note", ad.score, "Note de rentabilité donnée par l'IA (sur 10)")}
+    ${note("Réparabilité", direct ? null : a.facilite_reparation, direct ? "Revente directe : rien à réparer" : "Facilité de réparation (10 = rien ou presque à faire)")}
+    ${note("Demande", a.facilite_vente, "Facilité de vente (10 = très recherché, part en quelques jours)")}</div>`;
+}
+
+const tagsOf = (ad) => (ad.gone ? `<span class="gone-badge" title="Vérifiée le ${esc(frDate(ad.checked_at))} : vendue ou supprimée">Plus en ligne</span> ` : "")
+  + (ad.watched ? '<span class="tag-badge" title="Correspond à une de vos veilles">Veille</span> ' : "");
+
+function dropBadge(ad) {
+  const d = ad.price_drop;
+  return d ? `<span class="drop-badge" title="Prix passé de ${esc(euros(d.from))} à ${esc(euros(d.to))}">−${esc(euros(d.from - d.to))}</span>` : "";
+}
+
+function adCard(ad) {
+  const link = `href="${esc(ad.url)}" target="_blank" rel="noopener"`, uid = esc(ad.uid);
+  const why = ad.status === "rejected" ? "" : reasons(ad);
+  const copies = (ad.copies || []).length ? `<li class="copies">${ad.copies.length + 1} annonces identiques</li>` : "";
+  return `<article class="ad ${ad.status} ${ad.gone ? "gone" : ""}" data-uid="${uid}" ${ad.image == null ? "data-need-image" : ""}>
+    <div class="shot">
+      <a class="thumb" ${link} tabindex="-1">${ad.image ? photo(ad.image) : noPhoto}</a>
+      ${verdictBadge(ad)}${dropBadge(ad)}
+      <div class="card-actions">
+        <button class="${ad.favorite ? "on" : ""}" data-fav="${uid}" title="${ad.favorite ? "Retirer des favoris" : "Garder (favori)"}">${ad.favorite ? "★" : "☆"}</button>
+        <button data-hide="${uid}" title="${ad.hidden ? "Ne plus masquer" : "Masquer cette annonce"}">${ad.hidden ? "↺" : "✕"}</button>
+        <button class="info" data-info="${uid}" title="Fiche complète : estimation, vendeur, négociation, analyse approfondie">i</button>
+      </div>
+    </div>
+    <div class="body">
+      <div class="c-main">
+        <a class="title" ${link}>${tagsOf(ad)}${esc(ad.title)}</a>
+        ${siteLine(ad)}
+      </div>
+      <div class="c-money">${statsBlock(ad)}${cardAdvice(ad)}</div>
+      <ul class="why">${why}${copies}</ul>
+      ${notesBlock(ad) || `<div class="notes">${esc(ad.category || "")}</div>`}
+    </div>
+  </article>`;
 }
 
 // « Laon 02000 02000 » → « Laon 02000 »
@@ -410,58 +586,22 @@ const cleanPlace = (place) => String(place || "").split(/\s+/).filter((w, i, all
 
 // Mode de remise : eBay fournit les frais de port (envoi possible) ; sinon on ne sait pas (souvent sur place).
 function delivery(ad) {
-  if (ad.shipping != null) return { mode: "ship", icon: "🚚", label: ad.shipping > 0 ? `Envoi ${euros(ad.shipping)}` : "Envoi possible" };
+  if (ad.shipping != null) return { mode: "ship", short: "envoi", label: ad.shipping > 0 ? `Envoi ${euros(ad.shipping)}` : "Envoi possible" };
   // Vinted : envoi toujours possible, mais le prix du port n'est pas donné dans la liste.
-  if (ad.shippable || ad.source === "vinted") return { mode: "ship", icon: "🚚", label: "Envoi possible (port en plus)" };
-  return { mode: "pickup", icon: "🤝", label: "Remise en main propre" };
+  if (ad.shippable || ad.source === "vinted") return { mode: "ship", short: "envoi", label: "Envoi possible (port en plus)" };
+  return { mode: "pickup", short: "sur place", label: "Remise en main propre" };
 }
 
-// Signaux de risque calculés localement (gratuit) : vendeur, prix trop beau, enchère, réparation difficile.
-function riskFlags(ad) {
-  const a = ad.analysis || {}, s = ad.seller || {}, flags = [];
-  if (s.positive_pct != null && s.positive_pct < 95) flags.push(`Vendeur ${String(s.positive_pct).replace(".", ",")} % d'avis positifs`);
-  if (s.reviews != null && s.reviews < 5) flags.push("Vendeur avec très peu d'évaluations");
-  if (ad.market && ad.market.median && ad.total_price != null && ad.total_price < ad.market.median * 0.4)
-    flags.push("Prix très bas vs la cote — vérifier que ce n'est pas une arnaque");
-  if (ad.price_mode === "enchere") flags.push("Enchère : le prix final peut grimper");
-  if ((ad.signals || []).includes("livraison à vérifier")) flags.push("Livraison non précisée sur Facebook : demandez au vendeur s'il envoie");
-  if (a.facilite_reparation != null && a.facilite_reparation <= 3) flags.push("Réparation difficile (soudure / panne incertaine)");
-  return flags;
-}
-
-function adCard(ad) {
-  const a = ad.analysis || {};
-  const image = ad.image
-    ? `<img src="${esc(ad.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'placeholder',textContent:'📦'}))">`
-    : `<span class="placeholder">📦</span>`;
-  const buy = euros(ad.total_price ?? ad.price);
-  const marginValue = a.marge_nette_estimee;
-  const margin = marginValue == null ? "—" : `${marginValue >= 0 ? "+" : ""}${euros(marginValue)}`;
-  const marginClass = marginValue == null ? "" : marginValue >= 0 ? "pos" : "neg";
-
-  return `<article class="ad ${ad.status} ${ad.gone ? "gone" : ""}" data-uid="${esc(ad.uid)}" ${ad.image == null ? "data-need-image" : ""}>
-    <a class="thumb" href="${esc(ad.url)}" target="_blank" rel="noopener">${image}</a>
-    <div class="body">
-      <a class="title" href="${esc(ad.url)}" target="_blank" rel="noopener">${ad.gone ? `<span class="gone-badge" title="Vérifiée le ${esc(frDate(ad.checked_at))} : vendue ou supprimée">❌ Plus en ligne</span> ` : ""}${ad.watched ? '<span class="watch-badge" title="Correspond à une veille">🔭</span> ' : ""}${brandOf(ad) ? `<span class="brand-badge" title="Marque recherchée : ${esc(brandOf(ad))}">⭐</span> ` : ""}${ad.price_drop ? `<span class="drop-badge" title="Prix passé de ${esc(euros(ad.price_drop.from))} à ${esc(euros(ad.price_drop.to))}">⬇ −${esc(euros(ad.price_drop.from - ad.price_drop.to))}</span> ` : ""}${esc(ad.title)}</a>
-      <div class="stats">
-        <div><span>Achat</span><b>${buy}</b></div>
-        <div title="${a.source_revente === "cote" ? "D'après la cote réelle du modèle (prix des annonces en état de marche)" : "Estimation de l'IA, rabotée par prudence"}">
-          <span>Revente${a.source_revente === "cote" ? ' <i class="src">cote</i>' : a.source_revente === "analyse approfondie" ? ' <i class="src">vérifiée</i>' : a.source_revente === "repère" ? ' <i class="src">repère</i>' : ""}</span><b>${a.valeur_revente_estimee != null ? euros(a.valeur_revente_estimee) : "—"}</b></div>
-        <div class="${marginClass}"><span>Marge</span><b>${margin}</b></div>
-      </div>
-      ${ad.analysis ? scoreRow(ad) : ""}
-      ${ad.reason ? `<div class="reason">✗ ${esc(ad.reason)}</div>` : ""}
-      ${(() => { const r = riskFlags(ad); return r.length ? `<div class="risk" title="${esc(r.join(" · "))}">⚠️ ${r.length} point${r.length > 1 ? "s" : ""} de vigilance</div>` : ""; })()}
-      <div class="meta">
-        <div class="site-line">${ad.distance_km != null ? `📍 ${ad.distance_km} km · ` : ""}<span title="${esc(delivery(ad).label)}">${delivery(ad).icon}</span> ${ad.seller?.type === "pro" ? '<span class="pro-badge" title="Vendeur professionnel">PRO</span> ' : ""}${siteLogo(ad.source, 14)} ${esc(siteName(ad.source))}${ad.category ? ` · ${esc(ad.category)}` : ""}</div>
-        <div class="card-actions">
-          <button class="mini ${ad.favorite ? "on" : ""}" data-fav="${esc(ad.uid)}" title="${ad.favorite ? "Retirer des favoris" : "Mettre en favori"}">${ad.favorite ? "★" : "☆"}</button>
-          <button class="mini" data-hide="${esc(ad.uid)}" title="${ad.hidden ? "Ne plus masquer" : "Masquer cette annonce"}">${ad.hidden ? "↺" : "⊘"}</button>
-          <button class="info" data-info="${esc(ad.uid)}" title="Détails, estimation, vendeur, analyse approfondie">i</button>
-        </div>
-      </div>
+// Verdict détaillé de la fiche (et de l'onglet Analyse) : indice, quoi faire, pourquoi.
+function verdictBlock(r) {
+  if (!r) return "";
+  const list = (title, items, kind) => (items || []).length
+    ? `<div><b>${title}</b><ul class="why">${items.map((x) => `<li class="${kind}">${esc(x)}</li>`).join("")}</ul></div>` : "";
+  return `<div class="verdict v-${r.verdict}">
+      <span class="v-index" title="Indice d'intérêt, le même que pour le tri">${r.index}<small>/100</small></span>
+      <div><b>${esc(r.headline)}</b><p>${esc(r.advice)}</p></div>
     </div>
-  </article>`;
+    ${(r.plus || []).length + (r.minus || []).length ? `<div class="why-two">${list("Points forts", r.plus, "plus")}${list("À surveiller", r.minus, "minus")}</div>` : ""}`;
 }
 
 // ---------- Détails d'une annonce (bouton « i ») ----------
@@ -474,72 +614,72 @@ function sellerRows(seller, row) {
   const who = [s.name, s.type === "pro" ? "Professionnel" : s.type === "particulier" ? "Particulier" : ""].filter(Boolean).join(" · ");
   const rating = s.positive_pct != null ? `${String(s.positive_pct).replace(".", ",")} % d'avis positifs` : "";
   const sales = s.reviews != null ? `${Number(s.reviews).toLocaleString("fr-FR")} (≈ nombre de ventes)` : "";
-  if (!who && !rating && !sales) return row("👤 Vendeur", '<span class="muted">non fourni par ce site</span>');
-  return row("👤 Vendeur", esc(who)) + row("⭐ Note du vendeur", esc(rating)) + row("🧾 Évaluations", esc(sales))
-    + row("📅 Membre depuis", esc(s.since ? String(s.since).slice(0, 7) : ""));
+  if (!who && !rating && !sales) return row("Vendeur", '<span class="muted">non fourni par ce site</span>');
+  return row("Vendeur", esc(who)) + row("Note du vendeur", esc(rating)) + row("Évaluations", esc(sales))
+    + row("Membre depuis", esc(s.since ? String(s.since).slice(0, 7) : ""));
 }
 
 function showDetails(uid) {
-  const ad = allAds.find((x) => x.uid === uid);
+  const ad = findAd(uid);
   if (!ad) return;
   const a = ad.analysis || {};
   const row = (label, value) => (value ? `<div class="d-row"><span>${label}</span><b>${value}</b></div>` : "");
   const card = (title, rows) => (rows.trim() ? `<section class="d-card"><h4>${title}</h4>${rows}</section>` : "");
-  const seen = ad.seen_at ? new Date(ad.seen_at.endsWith("Z") || ad.seen_at.includes("+") ? ad.seen_at : ad.seen_at + "Z") : null;
+  const seen = ad.first_seen ? new Date(ad.first_seen) : null;
   const desc = String(ad.description || "").trim();
-  const margin = a.marge_nette_estimee;
+  const margin = marginOf(ad), buy = buyText(ad);
   const tile = (label, value, cls = "", sub = "") =>
     `<div class="d-tile ${cls}"><span>${label}</span><b>${value}</b>${sub ? `<small>${sub}</small>` : ""}</div>`;
-  const risks = riskFlags(ad);
-  const score = ad.score != null ? `<span class="d-score s${Math.round(ad.score)}">${ad.score}/10</span>` : "";
 
   $("#details-body").innerHTML = `
     <header class="d-head">
       <div class="d-badges">${siteLogo(ad.source, 16)} <span>${esc(siteName(ad.source))}</span>
         ${ad.category ? `<span class="d-pill">${esc(ad.category)}</span>` : ""}
         ${a.type_affaire ? `<span class="d-pill">${a.type_affaire === "revente_directe" ? "Revente directe" : "À réparer"}</span>` : ""}
-        ${brandOf(ad) ? `<span class="d-pill gold">⭐ ${esc(brandOf(ad))}</span>` : ""}
-        ${ad.watched ? '<span class="d-pill">🔭 Veille</span>' : ""}</div>
-      <h3>${esc(ad.title)} ${score}</h3>
+        ${brandOf(ad) ? `<span class="d-pill gold">Marque recherchée : ${esc(brandOf(ad))}</span>` : ""}
+        ${ad.watched ? '<span class="d-pill">Veille</span>' : ""}</div>
+      <h3>${esc(ad.title)}</h3>
     </header>
     <div class="d-layout">
       <aside class="d-side">
         ${ad.image ? `<img class="d-photo" src="${esc(ad.image)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">`
-          : '<div class="d-photo empty">📦</div>'}
+          : '<div class="d-photo empty">Sans photo</div>'}
         <div class="d-tiles">
-          ${tile("Achat", euros(ad.total_price ?? ad.price), "", ad.shipping ? `dont ${euros(ad.shipping)} de port` : ad.price_mode === "enchere" ? "enchère en cours" : "")}
+          ${tile("Achat", buy.total, "", ad.price_mode === "enchere" ? "enchère en cours" : buy.detail || "prix affiché")}
+          ${tile("Achat max", ad.rank?.offer ? euros(ad.rank.offer) : "—", "", ad.rank?.offer !== ad.rank?.limit && ad.rank?.offer ? `au vendeur, soit ${euros(ad.rank.limit)} en tout` : "prix à ne pas dépasser")}
           ${tile("Revente", a.valeur_revente_estimee != null ? euros(a.valeur_revente_estimee) : "—", "", a.source_revente === "cote" ? "d'après la cote" : a.source_revente === "analyse approfondie" ? "analyse approfondie" : a.source_revente === "repère" ? "prix de référence −10 %" : "prudence −10 %")}
-          ${tile("Marge nette", margin == null ? "—" : `${margin >= 0 ? "+" : ""}${euros(margin)}`, margin == null ? "" : margin >= 0 ? "pos" : "neg")}
-          ${tile("Notes", `${a.facilite_reparation ?? "—"} · ${a.facilite_vente ?? "—"}`, "", "réparation · vente /10")}
+          ${tile("Marge nette", signed(margin), margin == null ? "" : margin >= 0 ? "pos" : "neg")}
         </div>
+        ${notesBlock(ad)}
         <div class="d-actions">
-          <button class="ghost" data-fav="${esc(ad.uid)}">${ad.favorite ? "★ En favori" : "☆ Favori"}</button>
-          <button class="ghost" data-buy="${esc(ad.uid)}">🛒 Acheté</button>
-          <button class="ghost" data-nego="${esc(ad.uid)}" title="Préparer et copier un message de négociation">💬 Négocier</button>
+          <button class="ghost" data-fav="${esc(ad.uid)}">${ad.favorite ? "★ En favori" : "☆ Garder"}</button>
+          <button class="ghost" data-hide="${esc(ad.uid)}">${ad.hidden ? "Ne plus masquer" : "Masquer"}</button>
+          <button class="ghost" data-nego="${esc(ad.uid)}" title="Préparer et copier un message de négociation">Négocier</button>
+          <button class="ghost" data-buy="${esc(ad.uid)}" title="Ajouter à l'onglet Achats">Acheté</button>
         </div>
         <a class="primary d-open" href="${esc(ad.url)}" target="_blank" rel="noopener">Voir l'annonce ↗</a>
       </aside>
       <div class="d-main">
-        ${risks.length ? `<div class="d-risk"><b>⚠️ Points de vigilance</b><ul>${risks.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>` : ""}
+        ${ad.status === "rejected" ? `<p class="reason">Écartée par vos filtres : ${esc(ad.reason || "")}</p>` : verdictBlock(ad.rank)}
         <div class="d-cards">
-          ${card("🧮 Estimation", `
-            ${row("🩺 Panne probable", esc(faultText(a)))}
-            ${row("🔩 Pièce estimée", a.cout_piece_estime ? euros(a.cout_piece_estime) : "")}
-            ${row("📊 Cote du marché", ad.market ? `${euros(ad.market.median)} <span class="muted">(${ad.market.count} ${ad.market.source === "ebay" ? "occasions eBay" : "annonces"})</span>` : "")}
-            ${row("🤖 Avis brut de l'IA", a.valeur_revente_ia != null ? euros(a.valeur_revente_ia) : "")}
-            ${ad.price_drop ? row("⬇ Baisse de prix", `${euros(ad.price_drop.from)} → ${euros(ad.price_drop.to)}`) : ""}
-            ${row("✨ Signaux", esc((ad.signals || []).join(", ")))}
-            ${row("✗ Écartée", esc(ad.reason || ""))}`)}
-          ${card("📍 Annonce", `
+          ${card("Estimation", `
+            ${row("Panne probable", esc(faultText(a)))}
+            ${row("Pièce estimée", a.cout_piece_estime ? euros(a.cout_piece_estime) : "")}
+            ${row("Cote du marché", ad.market ? `${euros(ad.market.median)} <span class="muted">(${ad.market.count} ${ad.market.source === "ebay" ? "occasions eBay" : "annonces"}${ad.market.truncated ? ", sous-estimée : vos recherches ont un prix max" : ""})</span>` : "")}
+            ${row("Avis brut de l'IA", a.valeur_revente_ia != null ? euros(a.valeur_revente_ia) : "")}
+            ${ad.price_drop ? row("Baisse de prix", `${euros(ad.price_drop.from)} → ${euros(ad.price_drop.to)}`) : ""}
+            ${row("Signaux", esc((ad.signals || []).join(", ")))}`)}
+          ${card("Annonce", `
             ${row("Ville", esc(cleanPlace(ad.location)) + (ad.distance_km != null ? ` <span class="muted">· ${ad.distance_km} km</span>` : ""))}
-            ${row("Remise", `${delivery(ad).icon} ${delivery(ad).label}`)}
+            ${row("Remise", delivery(ad).label)}
             ${row("Vente", ad.price_mode === "enchere" ? "Enchère (prix provisoire)" : "Prix fixe")}
-            ${row("En ligne ?", ad.checked_at ? (ad.gone ? `❌ disparue <span class="muted">(vérifié le ${esc(frDate(ad.checked_at))})</span>` : `✅ oui <span class="muted">(vérifié le ${esc(frDate(ad.checked_at))})</span>`) : "")}
-            ${row("Repérée", seen && !isNaN(seen) ? seen.toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" }) : "")}`)}
-          ${card("👤 Vendeur", sellerRows(ad.seller, row))}
+            ${row("En ligne ?", ad.checked_at ? `${ad.gone ? "Non, disparue" : "Oui"} <span class="muted">(vérifié le ${esc(frDate(ad.checked_at))})</span>` : "")}
+            ${row("Repérée", seen && !isNaN(seen) ? seen.toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" }) : "")}
+            ${row("Annonces identiques", (ad.copies || []).map((c, i) => `<a href="${esc(c.url)}" target="_blank" rel="noopener">n° ${i + 2}</a>`).join(" · "))}`)}
+          ${card("Vendeur", sellerRows(ad.seller, row))}
         </div>
-        <div id="d-nego-box">${ad._nego ? negotiationBox(ad.uid, ad._nego.message, ad._nego.prix_achat_max, ad.total_price ?? ad.price) : ""}</div>
-        ${desc ? `<details class="d-desc"><summary>Description du vendeur</summary><p>${esc(desc.slice(0, 1500))}${desc.length > 1500 ? "…" : ""}</p></details>` : ""}
+        <div id="d-nego-box">${ad._nego ? negotiationBox(ad.uid, ad._nego.message, ad._nego.offre_max, ad.price) : ""}</div>
+        ${desc ? `<details class="d-desc" ${desc.length < 500 ? "open" : ""}><summary>Description du vendeur</summary><p>${esc(desc.slice(0, 1500))}${desc.length > 1500 ? "…" : ""}</p></details>` : ""}
       </div>
     </div>
     ${deepBlock(ad)}`;
@@ -561,18 +701,6 @@ function loadHistory(ad) {
 // prix réels, graphique des ventes, verdict, message de négociation ; questions et liens de réparation à côté.
 const CONF_LEVEL = { faible: "low", moyenne: "mid", "élevée": "good" };
 
-// Verdict final de l'analyse approfondie, calculé ici (gratuit) : prix demandé vs prix d'achat maximum.
-function deepVerdict(ad, d) {
-  const price = ad.total_price ?? ad.price, max = d.prix_achat_max;
-  const doubt = d.confiance === "faible" ? " Confiance faible : vérifiez avant." : "";
-  if (max == null || price == null) return { cls: "maybe", icon: "🤔", title: "À vérifier", text: "Prix ou fourchette inconnus." };
-  if (max <= 0) return { cls: "pass", icon: "⛔", title: "Ne pas acheter", text: `Même très bas, la revente ne laisse pas +${d.marge_visee ?? 30} € net.${doubt}` };
-  if (ad.price_mode === "enchere") return { cls: "buy", icon: "🎯", title: `Enchérir jusqu'à ${euros(max)}`, text: `Au-delà, la marge visée n'est plus atteinte.${doubt}` };
-  if (price <= max) return { cls: "buy", icon: "✅", title: "À acheter", text: `${euros(price)} demandés, maximum conseillé ${euros(max)} : la marge est là.${doubt}` };
-  if (price <= max * 1.25) return { cls: "nego", icon: "🤝", title: `À négocier : proposez ${euros(max)}`, text: `${euros(price)} demandés, soit ${Math.round(100 * (1 - max / price))} % de trop.${doubt}` };
-  return { cls: "pass", icon: "❌", title: "À laisser passer", text: `${euros(price)} demandés pour un maximum conseillé de ${euros(max)}.${doubt}` };
-}
-
 // Coût indicatif de l'analyse approfondie : moyenne des analyses déjà faites (tokens + recherches web).
 function deepCostHint() {
   const costs = allAds.map((a) => a.market_deep?.cost_usd).filter((c) => c > 0);
@@ -586,55 +714,58 @@ function deepBlock(ad) {
   if (!d) {
     return `<section class="d-deep">
       <div class="deep-cta">
-        <div><b>🔬 Analyse approfondie</b><p class="muted small">Prix réels vérifiés sur le web, photo examinée, graphique des ventes et verdict final.</p></div>
+        <div><b>Analyse approfondie</b><p class="muted small">Prix réels vérifiés sur le web, photo examinée, graphique des ventes et verdict final.</p></div>
         <button class="deep-btn" data-deep="${esc(ad.uid)}"><span>Analyser</span><small>${deepCostHint()} · 20 s</small></button>
       </div></section>`;
   }
-  const v = deepVerdict(ad, d);
   const range = [d.revente_basse, d.revente_haute].every((x) => x != null) ? `${euros(d.revente_basse)} – ${euros(d.revente_haute)}` : "—";
   const questions = (d.questions || []).length
-    ? `<div class="d-questions"><b>💬 À demander au vendeur</b><ul>${d.questions.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>`
-    : `<button class="ghost" data-questions="${esc(ad.uid)}">💬 Questions à poser au vendeur <small class="muted">≈ 0,001 $</small></button>`;
+    ? `<div class="d-questions"><b>À demander au vendeur</b><ul>${d.questions.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>`
+    : `<button class="ghost" data-questions="${esc(ad.uid)}">Questions à poser au vendeur <small class="muted">≈ 0,001 $</small></button>`;
   return `<section class="d-deep done">
-    <div class="verdict ${v.cls}"><span class="v-icon">${v.icon}</span>
-      <div><b>${esc(v.title)}</b><p>${esc(v.text)}</p></div>
-      <div class="deep-meta"><span class="conf ${CONF_LEVEL[d.confiance] || "mid"}">confiance ${esc(d.confiance)}</span>
-        <span>${d.cost_usd ? iaCost(d.cost_usd) : ""}</span><button class="link" data-deep="${esc(ad.uid)}" title="Refaire l'analyse">↻</button></div>
+    <div class="deep-head"><b>Analyse approfondie</b>
+      <span class="conf ${CONF_LEVEL[d.confiance] || "mid"}">confiance ${esc(d.confiance)}</span>
+      <span class="deep-meta"><span>${d.cost_usd ? iaCost(d.cost_usd) : ""}</span><button class="link" data-deep="${esc(ad.uid)}">Refaire l'analyse</button></span>
     </div>
     <div class="deep-grid">
       <div class="deep-facts">
-        <div class="d-tiles three">
-          <div class="d-tile"><span>Revente réelle</span><b>${range}</b>${d.revente_typique != null ? `<small>typique ${euros(d.revente_typique)}</small>` : ""}</div>
-          <div class="d-tile ${d.prix_achat_max != null && d.prix_achat_max <= 0 ? "neg" : ""}"><span>Achat max</span><b>${d.prix_achat_max != null ? euros(d.prix_achat_max) : "—"}</b><small>pour +${d.marge_visee ?? 30} € net</small></div>
-          <div class="d-tile"><span>Demandé</span><b>${euros(ad.total_price ?? ad.price)}</b><small>${ad.shipping ? "port compris" : "&nbsp;"}</small></div>
-        </div>
+        ${moneyTiles(ad, d, range)}
         ${d.resume ? `<p class="deep-summary">${esc(d.resume)}</p>` : ""}
-        ${d.pieges ? `<p class="deep-warn">⚠️ ${esc(d.pieges)}</p>` : ""}
+        ${d.pieges ? `<p class="deep-warn">${esc(d.pieges)}</p>` : ""}
         ${photoBlock(d)}
         ${(d.sources || []).length ? `<div class="deep-sources">${d.sources.map((x) => `<span>${esc(x)}</span>`).join("")}</div>` : ""}
       </div>
       <div class="deep-charts">${salesChart(d) || '<div class="chart-empty">Pas de vente datée trouvée pour le graphique</div>'}<div id="d-history"></div></div>
     </div>
-    ${d.message_negociation && !ad._nego ? negotiationBox(ad.uid, d.message_negociation, d.prix_achat_max, ad.total_price ?? ad.price) : ""}
+    ${d.message_negociation && !ad._nego ? negotiationBox(ad.uid, d.message_negociation, ad.rank?.offer, ad.price) : ""}
     <div class="deep-actions">${questions}${repairLinks(ad)}</div>
   </section>`;
 }
 
+// Revente vérifiée, achat max et coût réel, tous « tout compris » donc comparables (fiche et onglet Analyse).
+function moneyTiles(ad, d, range) {
+  const buy = buyText(ad), max = d.prix_achat_max;
+  return `<div class="d-tiles three">
+    <div class="d-tile"><span>Revente réelle</span><b>${range}</b>${d.revente_typique != null ? `<small>typique ${euros(d.revente_typique)}</small>` : ""}</div>
+    <div class="d-tile ${max != null && max <= 0 ? "neg" : ""}"><span>Achat max</span><b>${max != null ? euros(max) : "—"}</b><small>tout compris, pour +${d.marge_visee ?? 30} € net</small></div>
+    <div class="d-tile"><span>Coût réel</span><b>${buy.total}</b><small>${esc(buy.detail) || "prix affiché"}</small></div>
+  </div>`;
+}
+
 // Message de négociation modifiable, prêt à copier (bouton « Négocier » ou analyse approfondie).
-function negotiationBox(uid, message, maxBuy, asked) {
-  // Prix demandé déjà sous le maximum : rien à négocier, ne pas suggérer un prix plus haut que l'annonce.
-  const already = maxBuy != null && maxBuy > 0 && asked != null && asked <= maxBuy;
-  const target = already ? ` <span class="muted small">(prix demandé déjà sous l'achat max de ${euros(maxBuy)})</span>`
-    : maxBuy != null && maxBuy > 0 ? ` <span class="muted small">(prix conseillé ≤ ${euros(maxBuy)})</span>` : "";
+// `offer` : prix de l'article à ne pas dépasser, port et frais du site déjà retirés.
+function negotiationBox(uid, message, offer, asked) {
+  const target = !(offer > 0) ? "" : asked != null && asked <= offer
+    ? `le prix demandé est déjà sous votre maximum (${euros(offer)})` : `proposez ${euros(offer)} au plus`;
   return `<div class="nego-box">
-    <div class="nego-head"><b>✉️ Message de négociation${target}</b>
-      <button type="button" class="ghost" data-copy-nego="${esc(uid)}">📋 Copier</button></div>
+    <div class="nego-head"><b>Message de négociation${target ? ` <span class="muted small">(${target})</span>` : ""}</b>
+      <button type="button" class="ghost" data-copy-nego="${esc(uid)}">Copier</button></div>
     <textarea data-nego-text="${esc(uid)}" rows="3">${esc(message)}</textarea>
   </div>`;
 }
 
 async function negotiateAd(uid) {
-  const ad = allAds.find((x) => x.uid === uid);
+  const ad = findAd(uid);
   if (!ad) return;
   try {
     const data = await api(`/api/ads/${encodeURIComponent(uid)}/negotiation`);
@@ -658,15 +789,15 @@ const PHOTO_STATE = { bon: ["good", "bon état visible"], moyen: ["mid", "état 
   inconnu: ["mid", "photo peu informative"] };
 function photoBlock(d) {
   if (!("photo" in d)) return "";  // analyse faite avant l'ajout de la photo
-  if (!d.photo) return '<p class="muted small">📷 Pas de photo analysée (annonce sans photo exploitable).</p>';
+  if (!d.photo) return '<p class="muted small">Pas de photo analysée (annonce sans photo exploitable).</p>';
   const [cls, label] = PHOTO_STATE[d.photo.etat] || PHOTO_STATE.inconnu;
-  return `<div class="deep-photo"><div><b>📷 Ce que montre la photo</b> <span class="conf ${cls}">${label}</span></div>
+  return `<div class="deep-photo"><div><b>Ce que montre la photo</b> <span class="conf ${cls}">${label}</span></div>
     ${d.photo.constat ? `<p>${esc(d.photo.constat)}</p>` : ""}
     ${(d.photo.alertes || []).length ? `<ul>${d.photo.alertes.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}</div>`;
 }
 
 async function askQuestions(uid) {
-  const ad = allAds.find((x) => x.uid === uid);
+  const ad = findAd(uid);
   const btn = $("#details-body [data-questions]");
   if (btn) { btn.disabled = true; btn.textContent = "⏳ Préparation des questions…"; }
   try {
@@ -675,7 +806,7 @@ async function askQuestions(uid) {
     showDetails(uid);
   } catch (e) {
     toast("❌ " + e.message);
-    if (btn) { btn.disabled = false; btn.textContent = "💬 Réessayer"; }
+    if (btn) { btn.disabled = false; btn.textContent = "Réessayer"; }
   }
 }
 
@@ -744,18 +875,14 @@ function historyChart(history) {
 }
 
 async function deepMarket(uid) {
-  const ad = allAds.find((x) => x.uid === uid);
+  const ad = findAd(uid);
   if (!ad) return;
   const btn = $("#details-body").querySelector(`[data-deep]`);
   if (btn) { btn.disabled = true; btn.classList.add("loading"); btn.innerHTML = "<span>⏳ Analyse…</span><small>prix réels sur le web</small>"; }
   try {
-    const data = await api(`/api/ads/${encodeURIComponent(uid)}/market-analysis`, { method: "POST" });
-    ad.market_deep = data.market_deep;
-    if (data.analysis) {  // la carte reprend la revente, la marge et la note du verdict
-      ad.analysis = data.analysis;
-      ad.score = data.analysis.score_rentabilite;
-    }
-    ad._nego = null;  // le message de l'analyse remplace celui préparé avant
+    const data = await api(`/api/ads/${encodeURIComponent(uid)}/market-analysis?${nearParam().slice(1)}`, { method: "POST" });
+    // La carte reprend la revente, la marge, la note et le verdict ; le message de l'analyse remplace celui préparé avant.
+    Object.assign(ad, data.ad, { _nego: null });
     showDetails(uid);
     renderAds(true);
   } catch (e) {
@@ -772,19 +899,21 @@ function repairLinks(ad) {
   const part = ["batterie", "écran", "ecran", "clavier", "ssd", "chargeur", "ventilateur", "charnière", "nappe", "alimentation",
     "carte", "port", "moteur", "dalle"].find((w) => fault.includes(w)) || "";
   const q = encodeURIComponent(`${model} ${part}`.trim());
-  return `<div class="d-links"><b>🔧 Réparer</b>
+  return `<div class="d-links"><b>Réparer</b>
     <a href="https://www.ifixit.com/Search?query=${q}" target="_blank" rel="noopener">iFixit</a>
     <a href="https://www.ebay.fr/sch/i.html?_nkw=${q}" target="_blank" rel="noopener">Pièce eBay</a>
     <a href="https://fr.aliexpress.com/w/wholesale-${q}.html" target="_blank" rel="noopener">AliExpress</a></div>`;
 }
 
+// Enregistre un choix (favori, masquée, passée en revue) et le reporte dans la liste et les résultats de recherche.
+async function saveMark(uid, change) {
+  await api(`/api/ads/${encodeURIComponent(uid)}/mark`, { method: "POST", body: JSON.stringify(change) });
+  [allAds, searchResults].forEach((list) => list.filter((x) => x.uid === uid).forEach((x) => Object.assign(x, change)));
+}
+
 async function markAd(uid, change) {
-  const ad = allAds.find((x) => x.uid === uid);
-  if (!ad) return;
   try {
-    await api(`/api/ads/${encodeURIComponent(uid)}/mark`, { method: "POST", body: JSON.stringify(change) });
-    Object.assign(ad, change);
-    api("/api/preferences").then((d) => { preferences = d.categories || {}; }).catch(() => {});
+    await saveMark(uid, change);
     renderAds(true);
     if ($("#details").open) showDetails(uid);
     if (change.hidden) toast("Annonce masquée (voir « Masquées » pour la retrouver)");
@@ -792,8 +921,8 @@ async function markAd(uid, change) {
 }
 
 async function buyAd(uid) {
-  const ad = allAds.find((x) => x.uid === uid);
-  const price = prompt("Prix payé (€) ?", ad ? (ad.total_price ?? ad.price ?? "") : "");
+  const ad = findAd(uid);
+  const price = prompt("Prix payé, port et frais compris (€) ?", ad ? (costOf(ad) ?? "") : "");
   if (price === null) return;
   try {
     await api("/api/purchases", { method: "POST", body: JSON.stringify({ uid, buy_price: price }) });
@@ -803,10 +932,14 @@ async function buyAd(uid) {
 
 function onAdAction(e) {
   const t = e.target.closest("[data-info],[data-fav],[data-hide],[data-buy],[data-deep],[data-questions],[data-nego],[data-copy-nego]");
-  if (!t) return;
+  if (!t) {  // clic sur la carte, hors liens et boutons : la fiche s'ouvre
+    const card = e.target.closest(".ad");
+    if (card && !e.target.closest("a, button") && !String(getSelection())) showDetails(card.dataset.uid);
+    return;
+  }
   if (t.dataset.info) showDetails(t.dataset.info);
-  else if (t.dataset.fav) markAd(t.dataset.fav, { favorite: !allAds.find((x) => x.uid === t.dataset.fav)?.favorite });
-  else if (t.dataset.hide) markAd(t.dataset.hide, { hidden: !allAds.find((x) => x.uid === t.dataset.hide)?.hidden });
+  else if (t.dataset.fav) markAd(t.dataset.fav, { favorite: !findAd(t.dataset.fav)?.favorite });
+  else if (t.dataset.hide) markAd(t.dataset.hide, { hidden: !findAd(t.dataset.hide)?.hidden });
   else if (t.dataset.buy) buyAd(t.dataset.buy);
   else if (t.dataset.deep) deepMarket(t.dataset.deep);
   else if (t.dataset.questions) askQuestions(t.dataset.questions);
@@ -820,55 +953,67 @@ $("#details").addEventListener("click", (e) => {
   if (e.target.closest("[data-close-details]") || e.target === $("#details")) $("#details").close();
 });
 
-// ---------- Pages de 20 annonces ----------
+// ---------- Pages de 20 annonces (liste, et résultats de recherche) ----------
 const PAGE_SIZE = 20;
-let page = 1;
+const currentPage = { ads: 1, search: 1 };
+
+// Annonces de la page en cours ; un filtre qui change ramène à la première (`keep` : on y reste).
+function pageOf(list, ads, keep) {
+  const pages = Math.max(1, Math.ceil(ads.length / PAGE_SIZE));
+  currentPage[list] = keep ? Math.min(currentPage[list], pages) : 1;
+  renderPager(list, currentPage[list], pages);
+  const first = (currentPage[list] - 1) * PAGE_SIZE;
+  return { first, ads: ads.slice(first, first + PAGE_SIZE) };
+}
 
 function renderAds(keepPage = false) {
-  const ads = filteredAds();
-  const pages = Math.max(1, Math.ceil(ads.length / PAGE_SIZE));
-  page = keepPage ? Math.min(page, pages) : 1;  // un filtre qui change ramène à la page 1
-  const first = (page - 1) * PAGE_SIZE;
+  const matching = matchingAds();
+  const ads = sortMatching(matching);
+  const shown = pageOf("ads", ads, keepPage);
+  const period = status === "fav" ? "" : { 1: " des dernières 24 heures", 7: " des 7 derniers jours", 30: " des 30 derniers jours" }[$("#f-days").value] || "";
   const geoNote = geoState === "chargement" ? " · distances en cours de préparation…"
     : geoState === "erreur" ? " · distances indisponibles (pas de connexion à geo.api.gouv.fr)" : "";
   $("#summary").textContent = (ads.length
-    ? `${ads.length} annonce(s) sur ${allAds.length} · ${first + 1}–${Math.min(first + PAGE_SIZE, ads.length)} affichées`
-    : `0 annonce sur ${allAds.length}`) + geoNote;
-  $("#ads").innerHTML = ads.length
-    ? ads.slice(first, first + PAGE_SIZE).map(adCard).join("")
+    ? `${ads.length} annonce${ads.length > 1 ? "s" : ""}${period} · ${shown.first + 1}–${shown.first + shown.ads.length} affichées`
+    : `0 annonce sur ${allAds.length}${period}`) + geoNote;
+  $("#ads").innerHTML = shown.ads.length
+    ? shown.ads.map(adCard).join("")
     : allAds.length
       ? '<div class="empty">Aucune annonce ne correspond à ces filtres. <button class="link" data-reset-filters>Réinitialiser les filtres</button></div>'
       : '<div class="empty"><b>Aucune annonce pour l\'instant.</b><br>Cliquez sur <b>▶ Lancer un passage</b> en haut à droite pour lancer une première recherche.</div>';
-  renderPager(pages);
-  loadMissingImages();
-  if (searchResults.length) renderSearchResults();  // mêmes filtres sur les résultats de la recherche ponctuelle
+  loadMissingImagesIn("#ads");
+  if (!onSearchTab()) renderToolbar(matching, ads);
+  if (searchResults.length) renderSearchResults(keepPage);  // mêmes filtres sur les résultats de la recherche ponctuelle
+}
+
+// Barre du haut, d'après la liste affichée : verdicts comptés, filtres actifs, annonces restant à trier.
+function renderToolbar(matching, ads) {
+  renderVerdicts(matching);
+  renderActiveFilters();
+  const left = toReview(ads).length;
+  $("#triage-open").textContent = left ? `Tri rapide (${left})` : "Tri rapide";
+  $("#triage-open").disabled = !ads.length;
 }
 
 // Annonces sans photo : on demande l'aperçu de leur lien (une à la fois, mémorisé côté serveur).
 let imageQueue = Promise.resolve();
-function loadMissingImages() { loadMissingImagesIn("#ads"); }
 function loadMissingImagesIn(root) {
   document.querySelectorAll(`${root} [data-need-image]`).forEach((card) => {
     card.removeAttribute("data-need-image");
     const uid = card.dataset.uid;
     imageQueue = imageQueue.then(async () => {
+      if (findAd(uid)?.image != null) return;  // déjà obtenue par un autre écran
       const data = await api(`/api/image/${encodeURIComponent(uid)}`).catch(() => ({}));
-      const ad = allAds.find((a) => a.uid === uid);
+      const ad = findAd(uid);
       if (ad) ad.image = data.image || "";
       const live = document.querySelector(`${root} [data-uid="${CSS.escape(uid)}"] .thumb .placeholder`);
-      if (data.image && live) {
-        live.outerHTML = `<img src="${esc(data.image)}" alt="" loading="lazy" referrerpolicy="no-referrer"
-          onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'placeholder',textContent:'📦'}))">`;
-      }
+      if (data.image && live) live.outerHTML = photo(data.image);
     });
   });
 }
 
-// Minuscules sans accents, pour comparer des titres.
-const normalizeFr = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-
-function renderPager(pages) {
-  const pager = $("#pager");
+function renderPager(list, page, pages) {
+  const pager = $(list === "ads" ? "#pager" : "#search-pager");
   pager.hidden = pages <= 1;
   if (pages <= 1) return;
   // Numéros autour de la page courante : 1 … 4 5 [6] 7 8 … 20
@@ -886,13 +1031,13 @@ function renderPager(pages) {
 
 $("#ads").addEventListener("click", (e) => { if (e.target.matches("[data-reset-filters]")) $("#reset-filters").click(); });
 
-$("#pager").addEventListener("click", (e) => {
+["ads", "search"].forEach((list) => $(list === "ads" ? "#pager" : "#search-pager").addEventListener("click", (e) => {
   const button = e.target.closest("[data-page]");
   if (!button || button.disabled) return;
-  page = Number(button.dataset.page);
+  currentPage[list] = Number(button.dataset.page);
   renderAds(true);
-  $("#summary").scrollIntoView({ behavior: "smooth", block: "start" });
-});
+  $(list === "ads" ? "#summary" : "#search-count").scrollIntoView({ behavior: "smooth", block: "start" });
+}));
 
 // Période et zone changent ce que renvoie le serveur (annonces, distances) : rechargement ;
 // la zone est un champ texte, donc on attend la fin de la saisie. Le reste se filtre sur place.
@@ -906,10 +1051,13 @@ FILTER_IDS.forEach((id) =>
   })
 );
 document.querySelectorAll("#f-status button").forEach((b) => b.addEventListener("click", () => setStatus(b.dataset.value)));
+$("#f-reverse").addEventListener("click", () => { setReversed(!sortReversed); saveFilters(); renderAds(); });
 $("#reset-filters").addEventListener("click", () => {
   FILTER_IDS.forEach((id) => { const el = $("#" + id); el.value = el.tagName === "SELECT" ? el.options[0].value : ""; });
   $("#f-days").value = "7";
   selectedSites.clear();
+  selectedVerdicts.clear();
+  setReversed(false);
   syncMirrors();
   setStatus("analyzed");
 });
@@ -1010,14 +1158,13 @@ async function pollSearch() {
 
 function renderSearchReport(p, ads) {
   // Toutes les annonces listées par CETTE recherche : notées (cartes) et écartées (avec la raison).
-  const results = ads.filter((a) => a.status === "analyzed").sort((x, y) => (y.score ?? -1) - (x.score ?? -1));
+  const results = ads.filter((a) => a.status === "analyzed");
   const rejected = ads.filter((a) => a.status === "rejected");
   const reasons = Object.entries(rejected.reduce((m, a) => {
     const r = String(a.reason || "?").replace(/\s*\(.*\)$/, "").replace(/ : .*$/, "");
     m[r] = (m[r] || 0) + 1; return m;
   }, {})).sort((x, y) => y[1] - x[1]);
-  results.forEach((r) => { if (!allAds.find((a) => a.uid === r.uid)) allAds.push(r); });  // pour le « i », favoris…
-  searchResults = results.map((r) => allAds.find((a) => a.uid === r.uid) || r);
+  searchResults = results;
   const found = ads.length;
   const kpi = (label, value) => `<div class="kpi"><span>${label}</span><b>${value}</b></div>`;
   const perSite = (p.sites || []).map((s) => `<div class="prog-row done">
@@ -1030,6 +1177,7 @@ function renderSearchReport(p, ads) {
       <div class="kpis">
         ${kpi("Annonces trouvées", found || "—")}
         ${kpi("Notées", results.length)}
+        ${kpi("À acheter", results.filter((a) => verdictOf(a) === "acheter").length)}
         ${kpi("Écartées", rejected.length)}
         ${kpi("Durée", duration(p.elapsed || 0))}
         ${kpi("Coût IA", iaCost(p.cost || 0))}
@@ -1038,48 +1186,64 @@ function renderSearchReport(p, ads) {
       ${rejected.length ? `<details class="check-list"><summary>✗ Écartées avant l'IA (${rejected.length}) —
         ${reasons.slice(0, 4).map(([r, n]) => `${esc(r)} ${n}`).join(" · ")}</summary>
         <ul>${rejected.map((a) => `<li>${siteLogo(a.source, 14)} <a href="${esc(a.url)}" target="_blank" rel="noopener">${esc(a.title)}</a>
-          <span class="muted small">${a.total_price != null ? euros(a.total_price) + " · " : ""}${esc(a.reason || "")}</span></li>`).join("")}</ul></details>` : ""}
+          <span class="muted small">${costOf(a) != null ? euros(costOf(a)) + " · " : ""}${esc(a.reason || "")}</span></li>`).join("")}</ul></details>` : ""}
     </div>`;
   renderSearchResults();
 }
 
 // Résultats de la recherche ponctuelle : filtres de l'onglet Annonces + mots exclus, en temps réel.
-function renderSearchResults() {
-  const excluded = $("#qs-exclude").value.split(",").map((w) => normalizeFr(w).trim()).filter(Boolean);
-  const ads = filteredAds(searchResults)
-    .filter((a) => !excluded.some((w) => normalizeFr(`${a.title} ${a.description || ""}`).includes(w)));
+function renderSearchResults(keepPage = false) {
+  const matching = matchingAds(searchList());
+  const ads = sortMatching(matching);
+  const shown = pageOf("search", ads, keepPage);
+  if (onSearchTab()) renderToolbar(matching, ads);
   $("#search-filters").hidden = !searchResults.length;
-  // Filtres de l'onglet Annonces encore actifs : on dit lesquels cachent des résultats, avec de quoi les retirer.
-  const hidden = searchResults.length - ads.length;
-  const active = activeFilterLabels().concat(excluded.length ? [`mots exclus : ${excluded.join(", ")}`] : []);
-  $("#search-count").innerHTML = `${ads.length} résultat(s) affiché(s) sur ${searchResults.length}`
-    + (ads.length > 60 ? " · 60 premiers" : "")
+  // Filtres encore actifs : on dit lesquels cachent des résultats, avec de quoi les retirer.
+  const total = searchResults.filter((a) => !a.hidden && !a.copy_of).length;  // hors annonces masquées par vous et copies
+  const hidden = total - ads.length, excluded = excludedWords();
+  const active = activeFilters().map((f) => f.text).concat(excluded.length ? [`mots exclus : ${excluded.join(", ")}`] : []);
+  $("#search-count").innerHTML = `${ads.length} résultat${ads.length > 1 ? "s" : ""} sur ${total}`
+    + (ads.length > shown.ads.length ? ` · ${shown.first + 1}–${shown.first + shown.ads.length} affichés` : "")
     + (hidden > 0 && active.length ? ` · <b>${hidden} masqué(s) par vos filtres</b> : ${esc(active.join(" · "))}
       <button class="link" data-clear-search-filters>Tout afficher</button>` : "");
-  $("#search-results").innerHTML = ads.length ? ads.slice(0, 60).map(adCard).join("")
-    : searchResults.length ? '<div class="empty">Aucun résultat avec ces filtres. <button class="link" data-clear-search-filters>Tout afficher</button></div>' : "";
+  $("#search-results").innerHTML = ads.length ? shown.ads.map(adCard).join("")
+    : total ? '<div class="empty">Aucun résultat avec ces filtres. <button class="link" data-clear-search-filters>Tout afficher</button></div>'
+    : searchResults.length ? '<div class="empty">Vous avez masqué tous les résultats de cette recherche.</div>' : "";
   loadMissingImagesIn("#search-results");
 }
 $("#qs-exclude").addEventListener("input", () => { if (searchResults.length) renderSearchResults(); });
 
-// Libellés des filtres actifs (pour expliquer pourquoi des annonces sont cachées).
-function activeFilterLabels() {
-  const labels = [];
-  FILTER_IDS.filter((id) => !["f-sort", "f-days", "f-near"].includes(id)).forEach((id) => {
-    const el = $("#" + id);
-    if (!el.value) return;
-    const v = el.value;
+// Filtres actifs, en clair : étiquettes à retirer d'un clic (un filtre oublié ne cache plus rien en silence).
+function activeFilters() {
+  const near = $("#f-near").value.trim();
+  const labels = FILTER_IDS.filter((id) => !["f-sort", "f-days"].includes(id) && $("#" + id).value.trim()
+    && !(id === "f-near" && $("#f-distance").value)).map((id) => {
+    const el = $("#" + id), v = el.value;
     const text = {
       "f-text": `« ${v} »`, "f-score": `note ≥ ${v}`, "f-ease": `réparabilité ≥ ${v}`, "f-sale": `demande ≥ ${v}`,
       "f-price": `prix ≤ ${v} €`, "f-margin": `marge ≥ ${v} €`,
-      "f-distance": `≤ ${v} km${$("#f-near").value.trim() ? ` de ${$("#f-near").value.trim()}` : ""}`,
+      "f-distance": `≤ ${v} km${near ? ` de ${near}` : ""}`, "f-near": `distances depuis ${near}`,
     }[id];
-    labels.push(text || el.options[el.selectedIndex].text.trim());  // listes : le libellé choisi
+    return { id, text: text || el.options[el.selectedIndex].text.trim() };  // listes : le libellé choisi
   });
-  if (selectedSites.size) labels.push(`sites : ${[...selectedSites].map(siteName).join(", ")}`);
-  if (status === "fav" || status === "hidden") labels.push(status === "fav" ? "favoris seulement" : "masquées seulement");
+  if (selectedSites.size) labels.push({ id: "sites", text: `sites : ${[...selectedSites].map(siteName).join(", ")}` });
+  if (selectedVerdicts.size) labels.push({ id: "verdicts", text: VERDICTS.filter(([v]) => selectedVerdicts.has(v)).map(([, label]) => label.toLowerCase()).join(" ou ") });
   return labels;
 }
+
+function renderActiveFilters() {
+  const folded = activeFilters().filter((f) => !["f-text", "sites", "verdicts"].includes(f.id));  // ceux-là se voient dans la barre
+  $("#toggle-filters").textContent = folded.length ? `Filtres (${folded.length})` : "Filtres";
+  $("#active-filters").hidden = !folded.length;
+  $("#active-filters").innerHTML = folded.map((f) => `<button type="button" class="chip on" data-drop-filter="${f.id}" title="Retirer ce filtre">${esc(f.text)} ✕</button>`).join("");
+}
+$("#active-filters").addEventListener("click", (e) => {
+  const id = e.target.closest("[data-drop-filter]")?.dataset.dropFilter;
+  if (!id) return;
+  const el = $("#" + id);
+  el.value = "";
+  el.dispatchEvent(new Event(el.tagName === "INPUT" ? "input" : "change", { bubbles: true }));  // comme à la main
+});
 document.addEventListener("click", (e) => {
   if (!e.target.closest("[data-clear-search-filters]")) return;
   $("#qs-exclude").value = "";
@@ -1747,7 +1911,6 @@ $("#discard").addEventListener("click", () => { if (confirm("Annuler les modific
 // ---------- Vérification : les annonces affichées sont-elles toujours en ligne ? ----------
 let checkPoll = null;
 const SITE_REASON = { leboncoin: "leboncoin bloque ces vérifications", facebook: "Facebook demande une connexion" };
-const shownAds = () => (document.querySelector("#tab-search:not([hidden])") ? filteredAds(searchResults) : filteredAds());
 
 $("#check-ads").addEventListener("click", async () => {
   if (checkPoll) {  // 2e clic : arrêter
@@ -1772,7 +1935,7 @@ async function pollCheck() {
   renderCheck(data.report, data.running);
   if (data.running) return;
   clearInterval(checkPoll); checkPoll = null;
-  $("#check-ads").textContent = "🔄 Encore en ligne ?";
+  $("#check-ads").textContent = "Encore en ligne ?";
   $("#check-ads").classList.remove("danger");
   loadAds();  // marque les disparues sur les cartes
 }
@@ -1825,15 +1988,18 @@ $("#check-panel").addEventListener("click", async (e) => {
 
 // ---------- Export CSV (toutes les annonces filtrées, pour Excel) ----------
 $("#export-csv").addEventListener("click", () => {
-  const ads = filteredAds();
+  const ads = shownAds();
   const cols = [
-    ["Repérée", (ad) => (ad.seen_at || "").slice(0, 16).replace("T", " ")],
+    ["Indice", (ad) => ad.rank?.index], ["Verdict", (ad) => (ad.status === "rejected" ? "Écartée" : ad.rank?.label)],
+    ["Repérée", (ad) => (ad.first_seen || "").slice(0, 16).replace("T", " ")],
     ["Site", (ad) => siteName(ad.source)], ["Titre", (ad) => ad.title], ["Catégorie", (ad) => ad.category],
-    ["Prix (€)", (ad) => ad.total_price ?? ad.price], ["Revente (€)", (ad) => (ad.analysis || {}).valeur_revente_estimee],
-    ["Marge (€)", (ad) => (ad.analysis || {}).marge_nette_estimee], ["Cote (€)", (ad) => ad.market && ad.market.median],
-    ["Note", (ad) => ad.score], ["Réparation", (ad) => (ad.analysis || {}).facilite_reparation],
-    ["Vente", (ad) => (ad.analysis || {}).facilite_vente], ["Panne", (ad) => (ad.analysis || {}).panne_probable],
+    ["Prix affiché (€)", (ad) => ad.price], ["Coût réel (€)", costOf], ["Prix à proposer au plus (€)", (ad) => ad.rank?.offer],
+    ["Revente (€)", (ad) => (ad.analysis || {}).valeur_revente_estimee],
+    ["Marge (€)", marginOf], ["Cote (€)", (ad) => ad.market && ad.market.median],
+    ["Note", (ad) => ad.score], ["Réparabilité", (ad) => (ad.analysis || {}).facilite_reparation],
+    ["Demande", (ad) => (ad.analysis || {}).facilite_vente], ["Panne", (ad) => (ad.analysis || {}).panne_probable],
     ["Ville", (ad) => cleanPlace(ad.location)], ["Distance (km)", (ad) => ad.distance_km],
+    ["Points forts", (ad) => (ad.rank?.plus || []).join(", ")], ["À surveiller", (ad) => (ad.rank?.minus || []).join(", ")],
     ["Statut", (ad) => (ad.status === "rejected" ? `écartée : ${ad.reason || ""}` : "notée")], ["Lien", (ad) => ad.url],
   ];
   // Excel en français : séparateur « ; », décimales avec virgule, BOM pour les accents.
@@ -1849,7 +2015,7 @@ $("#export-csv").addEventListener("click", () => {
   });
   link.click();
   URL.revokeObjectURL(link.href);
-  toast(`⬇ ${ads.length} annonce(s) exportée(s)`);
+  toast(`${ads.length} annonce(s) exportée(s)`);
 });
 
 // ---------- Achats ----------
@@ -1943,7 +2109,7 @@ function timeAgo(iso) {
   const d = new Date(iso.endsWith("Z") || iso.includes("+") ? iso : iso + "Z");
   const sec = Math.max(0, (Date.now() - d.getTime()) / 1000);
   if (sec < 90) return "à l'instant";
-  if (sec < 5400) return `il y a ${Math.round(sec / 60)} min`;
+  if (sec < 3570) return `il y a ${Math.round(sec / 60)} min`;
   if (sec < 86400) return `il y a ${Math.round(sec / 3600)} h`;
   return `il y a ${Math.round(sec / 86400)} j`;
 }
@@ -1978,6 +2144,8 @@ async function loadStatus() {
   $("#demo-badge").hidden = !s.demo;
   renderSearchSites(s.sites || []);
   const items = [
+    ...(s.restart_needed ? [{ ok: false, text: "Mise à jour installée mais pas encore active : fermez la fenêtre noire, puis relancez start_ui.bat",
+      short: "Mise à jour installée : relancez start_ui.bat" }] : []),
     s.ai_enabled === false
       ? { ok: true, text: "Mode sans IA : tri et estimation par la cote du marché (aucune clé Anthropic requise)" }
       : { ok: s.anthropic, text: s.anthropic ? "Clé Anthropic présente : les annonces sont notées par l'IA"
@@ -2077,49 +2245,42 @@ const listBlock = (title, items, cls = "") => (items || []).length
 
 function linkReport(rec, open = true) {
   const ad = rec.ad, d = rec.result;
-  const v = deepVerdict(ad, d);
   const [scamCls, scamLabel] = SCAM[d.arnaque?.niveau] || SCAM.moyen;
   const range = [d.revente_basse, d.revente_haute].every((x) => x != null) ? `${euros(d.revente_basse)} – ${euros(d.revente_haute)}` : "—";
   const photos = (ad.photos || []).length ? ad.photos : ad.image ? [ad.image] : [];
   const when = new Date(rec.at).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" });
   return `<article class="link-report ${open ? "" : "collapsed"}" data-rid="${esc(rec.id)}">
     <header class="lr-head">
-      ${photos[0] ? `<img class="lr-photo" src="${esc(photos[0])}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<div class="lr-photo empty">📦</div>'}
+      ${photos[0] ? `<img class="lr-photo" src="${esc(photos[0])}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<div class="lr-photo empty">Sans photo</div>'}
       <div class="lr-title">
         <span class="muted small">${esc(ad.source || "")} · ${when}${ad.location ? ` · ${esc(ad.location)}` : ""}</span>
         <b>${esc(ad.title)}</b>
         ${d.modele_exact ? `<span class="small">Modèle identifié : ${esc(d.modele_exact)}</span>` : ""}
         ${ad.available === false ? '<span class="conf low">indiquée vendue / indisponible</span>' : ""}
       </div>
-      <div class="lr-price"><b>${euros(ad.total_price ?? ad.price)}</b>${ad.url ? `<a href="${esc(ad.url)}" target="_blank" rel="noopener">Voir l'annonce ↗</a>` : ""}</div>
+      <div class="lr-price"><b>${euros(ad.price)}</b>${ad.url ? `<a href="${esc(ad.url)}" target="_blank" rel="noopener">Voir l'annonce ↗</a>` : ""}</div>
       ${noteRing(d.note)}
       <button type="button" class="link lr-toggle" data-lr-toggle title="Afficher / masquer">${open ? "▴" : "▾"}</button>
     </header>
     <div class="lr-body">
-      <div class="verdict ${v.cls}"><span class="v-icon">${v.icon}</span>
-        <div><b>${esc(v.title)}</b><p>${esc(v.text)}</p></div>
-        <div class="deep-meta"><span class="conf ${CONF_LEVEL[d.confiance] || "mid"}">confiance ${esc(d.confiance)}</span>
-          <span class="conf ${scamCls}">${scamLabel}</span><span>${d.cost_usd ? iaCost(d.cost_usd) : ""}</span></div>
-      </div>
+      ${verdictBlock(rec.rank)}
+      <div class="deep-head"><span class="conf ${CONF_LEVEL[d.confiance] || "mid"}">confiance ${esc(d.confiance)}</span>
+        <span class="conf ${scamCls}">${scamLabel}</span><span class="deep-meta">${d.cost_usd ? iaCost(d.cost_usd) : ""}</span></div>
       ${photos.length > 1 ? `<div class="lr-gallery">${photos.map((u) => `<img src="${esc(u)}" alt="" loading="lazy" referrerpolicy="no-referrer">`).join("")}</div>` : ""}
       <div class="deep-grid">
         <div class="deep-facts">
-          <div class="d-tiles three">
-            <div class="d-tile"><span>Revente réelle</span><b>${range}</b>${d.revente_typique != null ? `<small>typique ${euros(d.revente_typique)}</small>` : ""}</div>
-            <div class="d-tile ${d.prix_achat_max != null && d.prix_achat_max <= 0 ? "neg" : ""}"><span>Achat max</span><b>${d.prix_achat_max != null ? euros(d.prix_achat_max) : "—"}</b><small>pour +${d.marge_visee ?? 30} € net</small></div>
-            <div class="d-tile"><span>Demandé</span><b>${euros(ad.total_price ?? ad.price)}</b><small>&nbsp;</small></div>
-          </div>
+          ${moneyTiles(ad, d, range)}
           ${d.resume ? `<p class="deep-summary">${esc(d.resume)}</p>` : ""}
-          <div class="lr-two">${listBlock("👍 Points forts", d.points_forts, "pos")}${listBlock("👎 Points faibles", d.points_faibles, "neg")}</div>
-          ${(d.arnaque?.raisons || []).length ? listBlock(`🛡️ ${scamLabel}`, d.arnaque.raisons, scamCls) : ""}
+          <div class="lr-two">${listBlock("Points forts", d.points_forts, "pos")}${listBlock("Points faibles", d.points_faibles, "neg")}</div>
+          ${(d.arnaque?.raisons || []).length ? listBlock(scamLabel, d.arnaque.raisons, scamCls) : ""}
           ${photoBlock(d)}
           ${(d.sources || []).length ? `<div class="deep-sources">${d.sources.map((x) => `<span>${esc(x)}</span>`).join("")}</div>` : ""}
         </div>
         <div class="deep-charts">${salesChart(d) || '<div class="chart-empty">Pas de vente datée trouvée pour le graphique</div>'}
-          ${listBlock("✅ À vérifier en main propre", d.a_verifier, "check")}
-          ${listBlock("💬 À demander au vendeur", d.questions)}</div>
+          ${listBlock("À vérifier en main propre", d.a_verifier, "check")}
+          ${listBlock("À demander au vendeur", d.questions)}</div>
       </div>
-      ${d.message_negociation ? negotiationBox(rec.id, d.message_negociation, d.prix_achat_max, ad.total_price ?? ad.price) : ""}
+      ${d.message_negociation ? negotiationBox(rec.id, d.message_negociation, rec.rank?.offer, ad.price) : ""}
       <div class="lr-foot"><span class="muted small">Analysé par ${esc(d.model || "Claude")}${d.photos_analysees ? ` · ${d.photos_analysees} photo(s) examinée(s)` : ""}</span>
         <button type="button" class="lr-forget" data-lr-forget>Supprimer cette analyse</button></div>
     </div>
@@ -2193,9 +2354,9 @@ $("#tab-analyze").addEventListener("click", async (e) => {
 
 restoreFilters();
 syncMirrors();
-countActiveFilters();
+toggleFilters(store.get("filters-open") === "1");
+setView(store.get("view", "cards"));
 loadStatus();
-api("/api/preferences").then((d) => { preferences = d.categories || {}; renderAds(true); }).catch(() => {});
 showSettingsSection(store.get("set", "set-notif"));
 showTab(store.get("tab", "ads"));
 loadAds().then(restoreLastSearch).catch(() => {});
