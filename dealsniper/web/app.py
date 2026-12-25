@@ -1219,11 +1219,11 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
 
         with database() as db:
             items = db.by_uids(sorted(RUN_UIDS))
-        prepare(items, request.args.get("near"))
         if state.get("queries"):  # annonces déjà notées par une autre recherche et sans rapport avec celle-ci
             groups = [query_words(q) for q in state["queries"]]
             items = [i for i in items if i.get("status") != "analyzed"
                      or any(matches_query(f"{i.get('title', '')} {i.get('description', '')}", g) for g in groups)]
+        prepare(items, request.args.get("near"))
         # query : None après un passage normal (ces annonces ne sont pas celles d'une recherche)
         return jsonify(ads=items, query=state.get("query"), queries=state.get("queries") or [],
                        running=state["running"])

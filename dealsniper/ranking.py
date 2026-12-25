@@ -9,7 +9,7 @@ Verdict, d'après le coût réel (port et frais compris) comparé à l'achat max
 - à acheter  : au prix affiché, la marge visée est atteinte et rien d'inquiétant ;
 - à vérifier : le prix est bon, mais un point est à contrôler d'abord (panne inconnue, prix trop beau, enchère…) ;
 - à négocier : jusqu'à 25 % trop cher, un prix à proposer est donné ;
-- à passer   : trop cher même en négociant.
+- à passer   : trop cher même en négociant, ou risque d'arnaque élevé d'après l'onglet Analyse.
 
 Indice : le prix (50 points), le bénéfice en euros (25), la facilité de revente (10), puis des points en plus ou en
 moins (réparation, fiabilité de l'estimation, risques, fraîcheur, distance, goûts). Chaque verdict a sa plage, pour que
@@ -21,6 +21,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
+from textwrap import shorten
 from typing import Any
 
 from .analyzer import typical_of
@@ -166,7 +167,10 @@ def rank_item(item: Mapping[str, Any], config: dict[str, Any] | None = None,
         add(taste, "catégorie que vous aimez")
 
     ai_note = _ai_note(analysis)
-    if ratio is None:
+    scam = (deep.get("arnaque") or {}).get("niveau") == "élevé"
+    if scam:
+        verdict = PASS  # aucun prix ne rattrape une arnaque probable
+    elif ratio is None:
         verdict = CHECK
     elif ratio > (1 if auction else NEGOTIABLE) or (ai_note is not None and ai_note <= 2 and not deep):
         verdict = PASS  # une enchère déjà au-dessus de l'achat max ne redescendra pas
@@ -178,11 +182,16 @@ def rank_item(item: Mapping[str, Any], config: dict[str, Any] | None = None,
     index = min(high, max(low, points))
     if ratio is None:
         index = min(index, 55)
+    if scam:
+        index = min(index, 10)
     offer = offer_for(limit, item.get("shipping"), source, config) if limit and limit > 0 else None
     offer = offer if offer and offer > 0 else None
     check = checks[0] if verdict == CHECK and checks else None
     paid = "" if cost is None else _euros(cost.total) + (" tout compris" if cost.total > float(item["price"]) else "")
     headline, advice = _advice(verdict, ratio, cost is not None, paid, limit, offer, auction, check)
+    if scam:
+        headline = "À éviter : risque d'arnaque élevé"
+        advice = "Quel que soit le prix, ne payez rien avant d'avoir vu et essayé l'objet."
     return {
         "index": round(index), "order": round(index + min(200, max(-100, points)) / 1000, 4),  # départage les égalités
         "verdict": verdict, "label": LABELS[verdict], "check": check, "headline": headline, "advice": advice,
@@ -194,7 +203,7 @@ def rank_item(item: Mapping[str, Any], config: dict[str, Any] | None = None,
 
 
 def _euros(value: float) -> str:
-    return f"{value:,.0f} €".replace(",", "\u202f")
+    return f"{value:,.0f}\u00a0€".replace(",", "\u202f")  # insécable : jamais « € » seul à la ligne
 
 
 def _advice(verdict: str, ratio: float | None, priced: bool, paid: str, limit: float | None, offer: float | None,
@@ -379,7 +388,6 @@ def _risks(item: Mapping[str, Any], analysis: Mapping[str, Any], deep: Mapping[s
     if scam == "élevé":
         points -= 20
         add(-20, "risque d'arnaque élevé")
-        checks.insert(0, "risque d'arnaque élevé")
     elif scam == "moyen":
         points -= 4
         add(-5, "risque d'arnaque moyen")
@@ -388,6 +396,8 @@ def _risks(item: Mapping[str, Any], analysis: Mapping[str, Any], deep: Mapping[s
         points -= 6
         add(-8, "photo : état mauvais")
         checks.append("photo : état mauvais")
+    elif alerts := photo.get("alertes"):  # déjà comptées dans la revente vérifiée : à savoir, sans pénalité
+        add(-6, "photo : " + shorten(str(alerts[0]), 60, placeholder="…"))
     return points
 
 

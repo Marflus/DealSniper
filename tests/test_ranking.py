@@ -75,6 +75,19 @@ def test_good_price_with_a_doubt_is_to_check_and_says_why(change, reason):
     assert doubtful["index"] < sure["index"]
 
 
+def test_photo_alert_is_shown_without_changing_the_verdict():
+    """La revente vérifiée tient déjà compte de la photo : le défaut est signalé, l'annonce reste à acheter."""
+    deep = {"confiance": "élevée", "photo": {"etat": "moyen", "alertes": ["rayure visible sur le capot"]}}
+    result = rank(price=80, market_deep=deep)
+    assert result["verdict"] == "acheter" and result["minus"] == ["photo : rayure visible sur le capot"]
+
+
+def test_probable_scam_is_to_avoid_even_at_a_great_price():
+    risky = rank(price=60, market_deep={"confiance": "élevée", "arnaque": {"niveau": "élevé"}})
+    assert risky["verdict"] == "passer" and risky["headline"] == "À éviter : risque d'arnaque élevé"
+    assert risky["index"] < rank(price=140)["index"]  # derrière une annonce saine à négocier
+
+
 def test_heavy_fault_or_lost_auction_is_not_worth_it():
     assert rank(price=80, score=2)["verdict"] == "passer"  # panne lourde selon l'IA
     assert rank(price=140, price_mode="enchere")["verdict"] == "passer"  # l'enchère ne redescendra pas

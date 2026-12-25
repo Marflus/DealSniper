@@ -39,7 +39,7 @@ def test_every_ad_carries_its_verdict_and_the_price_to_offer(client):
     rank = ad["rank"]
     assert ad["cost"]["total"] == 142.2 and rank["limit"] == 120  # 130 € + 7,20 € de frais + 5 € de port
     assert rank["verdict"] == "negocier" and rank["offer"] == 108
-    assert rank["headline"] == "À négocier : proposez 108 €" and "142 € tout compris" in rank["advice"]
+    assert rank["headline"] == "À négocier : proposez 108\u00a0€" and "142\u00a0€ tout compris" in rank["advice"]
     assert all({"index", "order", "plus", "minus"} <= set(a["rank"]) for a in ads(c))
 
 
@@ -118,7 +118,9 @@ def test_link_reports_use_the_same_verdict(client):
     risky, sound = c.get("/api/link-analyses").get_json()["items"]
     assert risky["ad"]["cost"]["total"] == 105.45  # analyse enregistrée avant les frais : coût recalculé
     assert sound["rank"]["verdict"] == "negocier" and sound["rank"]["limit"] == 96
-    assert risky["rank"]["index"] < sound["rank"]["index"] and "risque d'arnaque élevé" in risky["rank"]["minus"]
+    # Même un bon prix ne rattrape pas une arnaque probable.
+    assert risky["rank"]["index"] < sound["rank"]["index"] and risky["rank"]["verdict"] == "passer"
+    assert risky["rank"]["headline"] == "À éviter : risque d'arnaque élevé"
 
 
 def test_updated_code_asks_for_a_restart(client, monkeypatch):

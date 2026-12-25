@@ -2,7 +2,7 @@
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const euros = (v) => (v == null ? "?" : `${Number(v).toLocaleString("fr-FR", { maximumFractionDigits: 0 })} €`);
+const euros = (v) => (v == null ? "?" : `${Number(v).toLocaleString("fr-FR", { maximumFractionDigits: 0 })}\u00a0€`);
 const FILTER_IDS = ["f-text", "f-category", "f-type", "f-score", "f-ease", "f-sale", "f-price", "f-margin", "f-near", "f-distance",
   "f-delivery", "f-seller", "f-seen", "f-days", "f-sort"];
 const SEARCH_FIELDS = { common: ["query", "condition", "max_price"], ebay: ["query", "condition", "max_price"], leboncoin: ["query", "category", "max_price"],
@@ -593,15 +593,15 @@ function delivery(ad) {
 }
 
 // Verdict détaillé de la fiche (et de l'onglet Analyse) : indice, quoi faire, pourquoi.
-function verdictBlock(r) {
+function verdictBlock(r, withReasons = true, scam = false) {
   if (!r) return "";
   const list = (title, items, kind) => (items || []).length
     ? `<div><b>${title}</b><ul class="why">${items.map((x) => `<li class="${kind}">${esc(x)}</li>`).join("")}</ul></div>` : "";
-  return `<div class="verdict v-${r.verdict}">
+  return `<div class="verdict ${scam ? "v-danger" : `v-${r.verdict}`}">
       <span class="v-index" title="Indice d'intérêt, le même que pour le tri">${r.index}<small>/100</small></span>
       <div><b>${esc(r.headline)}</b><p>${esc(r.advice)}</p></div>
     </div>
-    ${(r.plus || []).length + (r.minus || []).length ? `<div class="why-two">${list("Points forts", r.plus, "plus")}${list("À surveiller", r.minus, "minus")}</div>` : ""}`;
+    ${withReasons && (r.plus || []).length + (r.minus || []).length ? `<div class="why-two">${list("Points forts", r.plus, "plus")}${list("À surveiller", r.minus, "minus")}</div>` : ""}`;
 }
 
 // ---------- Détails d'une annonce (bouton « i ») ----------
@@ -729,7 +729,7 @@ function deepBlock(ad) {
     </div>
     <div class="deep-grid">
       <div class="deep-facts">
-        ${moneyTiles(ad, d, range)}
+        <p class="deep-range">Revente réelle : <b>${range}</b>${d.revente_typique != null ? `, le plus souvent <b>${euros(d.revente_typique)}</b>` : ""}</p>
         ${d.resume ? `<p class="deep-summary">${esc(d.resume)}</p>` : ""}
         ${d.pieges ? `<p class="deep-warn">${esc(d.pieges)}</p>` : ""}
         ${photoBlock(d)}
@@ -742,7 +742,7 @@ function deepBlock(ad) {
   </section>`;
 }
 
-// Revente vérifiée, achat max et coût réel, tous « tout compris » donc comparables (fiche et onglet Analyse).
+// Revente vérifiée, achat max et coût réel, tous « tout compris » donc comparables (onglet Analyse).
 function moneyTiles(ad, d, range) {
   const buy = buyText(ad), max = d.prix_achat_max;
   return `<div class="d-tiles three">
@@ -1166,7 +1166,9 @@ function renderSearchReport(p, ads) {
   }, {})).sort((x, y) => y[1] - x[1]);
   searchResults = results;
   const found = ads.length;
-  const kpi = (label, value) => `<div class="kpi"><span>${label}</span><b>${value}</b></div>`;
+  const listed = results.filter((a) => !a.hidden && !a.copy_of);
+  const doubles = results.filter((a) => a.copy_of).length;
+  const kpi = (label, value, note = "") => `<div class="kpi"><span>${label}</span><b>${value}</b>${note ? `<small>${note}</small>` : ""}</div>`;
   const perSite = (p.sites || []).map((s) => `<div class="prog-row done">
       <b>${esc(s.site)}</b><span class="prog-text">${esc(s.text)}</span>
       <span class="prog-time">⏱ ${duration(s.elapsed)}</span><span class="prog-cost">${s.cost ? iaCost(s.cost) : "—"}</span><span></span></div>`).join("");
@@ -1176,8 +1178,8 @@ function renderSearchReport(p, ads) {
       <div class="report-head">✅ Recherche « ${esc(searchQuery)} » terminée</div>
       <div class="kpis">
         ${kpi("Annonces trouvées", found || "—")}
-        ${kpi("Notées", results.length)}
-        ${kpi("À acheter", results.filter((a) => verdictOf(a) === "acheter").length)}
+        ${kpi("Notées", listed.length, doubles ? `+ ${doubles} en double` : "")}
+        ${kpi("À acheter", listed.filter((a) => verdictOf(a) === "acheter").length)}
         ${kpi("Écartées", rejected.length)}
         ${kpi("Durée", duration(p.elapsed || 0))}
         ${kpi("Coût IA", iaCost(p.cost || 0))}
@@ -2253,7 +2255,7 @@ function linkReport(rec, open = true) {
     <header class="lr-head">
       ${photos[0] ? `<img class="lr-photo" src="${esc(photos[0])}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<div class="lr-photo empty">Sans photo</div>'}
       <div class="lr-title">
-        <span class="muted small">${esc(ad.source || "")} · ${when}${ad.location ? ` · ${esc(ad.location)}` : ""}</span>
+        <span class="muted small">${ad.source ? `${esc(siteName(ad.source))} · ` : ""}${when}${ad.location ? ` · ${esc(ad.location)}` : ""}</span>
         <b>${esc(ad.title)}</b>
         ${d.modele_exact ? `<span class="small">Modèle identifié : ${esc(d.modele_exact)}</span>` : ""}
         ${ad.available === false ? '<span class="conf low">indiquée vendue / indisponible</span>' : ""}
@@ -2263,7 +2265,7 @@ function linkReport(rec, open = true) {
       <button type="button" class="link lr-toggle" data-lr-toggle title="Afficher / masquer">${open ? "▴" : "▾"}</button>
     </header>
     <div class="lr-body">
-      ${verdictBlock(rec.rank)}
+      ${verdictBlock(rec.rank, !(d.points_forts || []).length && !(d.points_faibles || []).length, scamCls === "low")}
       <div class="deep-head"><span class="conf ${CONF_LEVEL[d.confiance] || "mid"}">confiance ${esc(d.confiance)}</span>
         <span class="conf ${scamCls}">${scamLabel}</span><span class="deep-meta">${d.cost_usd ? iaCost(d.cost_usd) : ""}</span></div>
       ${photos.length > 1 ? `<div class="lr-gallery">${photos.map((u) => `<img src="${esc(u)}" alt="" loading="lazy" referrerpolicy="no-referrer">`).join("")}</div>` : ""}
