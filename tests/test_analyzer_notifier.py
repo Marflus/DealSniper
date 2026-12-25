@@ -111,7 +111,7 @@ def test_notify_min_margin_and_ease(monkeypatch, config):
     hard.analysis["facilite_reparation"] = 3
     direct.analysis["facilite_reparation"] = 1  # la facilité ne compte pas pour la revente directe
     sent = notify([small, hard, direct, deal(9)], cfg)
-    assert [(a.score, a.deal_type) for a in sent] == [(9, "reparation"), (8, "revente_directe")]
+    assert sorted((a.score, a.deal_type) for a in sent) == [(8, "revente_directe"), (9, "reparation")]
 
 
 def test_make_realistic_recomputes_margin_and_caps_score():

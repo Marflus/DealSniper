@@ -1,5 +1,6 @@
-from dealsniper.filters import check, priority
+from dealsniper.filters import check
 from dealsniper.models import Ad
+from dealsniper.ranking import promise
 
 
 def ad(title, price=50.0, desc="", shipping=None, location=None, mode="fixe"):
@@ -24,10 +25,15 @@ def test_budget_exclusions_and_france(config):
     assert "DOM-TOM" in check(ad("ThinkPad T480", 90, location="Saint-Denis 97400"), config)
 
 
-def test_sorting_prioritizes_signals(config):
-    ads = [ad("Dell Latitude 5490", 60), ad("Dell Latitude 5490 batterie HS", 80)]
-    assert all(check(a, config) is None for a in ads)
-    assert sorted(ads, key=priority)[0].title.endswith("batterie HS")
+def test_analysis_order_follows_the_expected_deal_not_the_lowest_price(config):
+    """Avant : le moins cher d'abord, donc un support à 6 € et un clavier à 8 € passaient devant un T480 à 90 €."""
+    ads = [ad("Support ThinkPad", 6), ad("Clavier Dell Latitude 5490", 8), ad("Dell Latitude 5490 batterie HS", 120),
+           ad("Dell Latitude 5490", 60), ad("ThinkPad modèle inconnu", 100)]
+    for a in ads:
+        assert check(a, config) is None
+    assert [a.price for a in sorted(ads, key=promise)] == [60, 100, 120, 6, 8]
+    ads[0].watched = True  # une veille passe toujours devant
+    assert min(ads, key=promise).price == 6
 
 
 def test_sold_or_reserved_ads_are_rejected(config):

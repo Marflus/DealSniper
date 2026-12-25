@@ -9,21 +9,44 @@ recherché », « acheté neuf en 2021 », « vendu avec chargeur » sont de bon
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import re
 import unicodedata
 from typing import Any
 
+from .catalog import known_model
 from .models import UNKNOWN_SHIPPING_SITES, Ad
 from .utils.location import foreign_country, is_overseas
 from .utils.prices import has_foreign_currency
-from .utils.products import game_or_accessory, matches_all, matches_query, part_or_accessory, query_alternatives
+from .utils.products import (
+    game_or_accessory,
+    matches_all,
+    matches_query,
+    part_or_accessory,
+    query_alternatives,
+    same_model,
+)
 from .utils.text import affirmed_keyword, first_keyword, keyword_spans, normalize
 
 BRAND_SIGNAL = "marque recherchée :"
 SHIP_UNKNOWN = "livraison à vérifier"  # Facebook avec « livrable obligatoire » : envoi non précisé
 
 log = logging.getLogger(__name__)
+
+RULES_VERSION = 2  # à augmenter quand les règles du filtre changent : les annonces écartées sont réexaminées une fois
+
+
+def criteria_id(config: dict[str, Any]) -> str:
+    """Empreinte courte de tout ce qui peut faire écarter une annonce. Une annonce écartée n'est réexaminée que si elle
+    ne l'a pas encore été avec ces critères (réglages modifiés, règles améliorées, écartée par une autre recherche)."""
+    sites = {name: [(s.get("query"), s.get("max_price")) for s in (site or {}).get("searches") or []]
+             for name, site in (config.get("sites") or {}).items()}
+    analyzer = config.get("analyzer") or {}
+    parts = [RULES_VERSION, sites, analyzer.get("market_min_margin"),
+             *(config.get(key) for key in ("filters", "categories", "location", "searches", "watchlist", "fees"))]
+    return hashlib.blake2s(json.dumps(parts, sort_keys=True, default=str).encode(), digest_size=4).hexdigest()
 
 
 # Mots-clés de catégorie qui désignent aussi tout autre chose : ils ne comptent qu'à côté d'un mot d'informatique
@@ -168,6 +191,11 @@ def check(ad: Ad, config: dict[str, Any]) -> str | None:
     groups = filters.get("query_groups") or ([filters["query_words"]] if filters.get("query_words") else [])
     if groups and not any(matches_query(f"{ad.title} {ad.description}", words) for words in groups):
         return "hors sujet (trop peu de mots de la recherche)"
+    # Modèle précis cherché (« thinkpad t480 ») : les autres modèles de la marque ne sont pas ce qui est demandé.
+    models = filters.get("query_models")
+    found = known_model(ad.title) if models else None
+    if found and not any(same_model(wanted, found) for wanted in models):
+        return f"hors sujet (autre modèle : {found})"
     cat = categorize(ad, config["categories"])
     if cat is None:
         if filters.get("drop_uncategorized", True):
@@ -239,8 +267,3 @@ def check(ad: Ad, config: dict[str, Any]) -> str | None:
 def desirable_brand(ad: Ad) -> str | None:
     """La marque recherchée repérée dans le titre (signal posé par `check`), sinon None."""
     return next((s.split(":", 1)[1].strip() for s in ad.signals if s.startswith(BRAND_SIGNAL)), None)
-
-
-def priority(ad: Ad) -> tuple[int, float]:
-    """Ordre d'analyse : signaux d'abord, puis prix croissant (utile si le budget IA s'épuise en cours de lot)."""
-    return -len(ad.signals), ad.total_price if ad.total_price is not None else 1e9

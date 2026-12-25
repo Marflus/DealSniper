@@ -135,6 +135,31 @@ def matches_query(text: str, words: list[str]) -> bool:
     return sum(found(w) for w in words) >= needed
 
 
+_TITLE_NOISE = _QUERY_STOPWORDS | {"vends", "vend", "vendre", "tres", "bon", "etat", "parfait", "comme", "neuf",
+                                   "neuve"}
+
+
+def same_title(a: str, b: str, share: float = 0.6) -> bool:
+    """Vrai si deux titres disent la même chose : au moins 60 % de mots communs (« Lenovo ThinkPad T480 i5 8Go » et
+    « ThinkPad T480 i5 8 Go »), et non deux annonces différentes d'un même modèle."""
+    def words(title: str) -> set[str]:
+        text = re.sub(r"(\d)\s+(go|gb|to|tb|ko|mah|w|cm|mm)\b", r"\1\2", normalize(title))
+        return {w for w in re.findall(r"[a-z0-9]+", text) if w not in _TITLE_NOISE}
+
+    left, right = words(a), words(b)
+    if not left or not right:
+        return False
+    return len(left & right) / len(left | right) >= share
+
+
+def same_model(wanted: str, found: str) -> bool:
+    """Vrai si le modèle trouvé est celui cherché ou l'une de ses variantes : « ps5 » accepte « ps5 digital »,
+    « thinkpad t480 » accepte « thinkpad t480s » mais pas « thinkpad l480 » ; un titre moins précis que la recherche
+    (« steam deck » pour « steam deck oled ») est gardé."""
+    short, long = sorted((wanted, found), key=len)
+    return long.startswith(short) and not long[len(short):len(short) + 1].isdigit()
+
+
 def query_alternatives(query: str) -> list[list[str]]:
     """Mots de chaque variante d'une recherche ; la syntaxe eBay « thinkpad (t480,t490) » en donne deux."""
     group = re.search(r"\(([^)]*)\)", query)

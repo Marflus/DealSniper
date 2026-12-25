@@ -1,0 +1,126 @@
+"""Classement unique (ranking.py) : verdict, indice, raisons, et ordre des notifications."""
+
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from dealsniper import analyzer
+from dealsniper.filters import check
+from dealsniper.models import Ad
+from dealsniper.ranking import BANDS, order_key, promise, rank_ad, rank_item, taste_points
+
+NOW = datetime(2026, 12, 25, 12, tzinfo=UTC)
+QUOTE = {"model": "thinkpad t480", "median": 200, "count": 12, "source": "annonces"}
+
+
+def item(price=100.0, resale=200.0, score=8, title="Lenovo ThinkPad T480 i5", source="ebay", hours=48.0, **extra):
+    """Annonce analysée telle que l'interface la reçoit. Achat max : 120 € pour une revente de 200 €."""
+    analysis = {"type_affaire": "revente_directe", "score_rentabilite": score, "facilite_reparation": 10,
+                "facilite_vente": 8, "panne_probable": "aucune", "cout_piece_estime": 0,
+                "valeur_revente_estimee": resale, "marge_nette_estimee": 0, **extra.pop("analysis", {})}
+    ad = Ad(title=title, url="https://www.ebay.fr/itm/1", source=source, price=price,
+            description=extra.pop("description", "Très bon état, fonctionne parfaitement, vendu avec chargeur."),
+            market=extra.pop("market", QUOTE), price_mode=extra.pop("price_mode", "fixe"),
+            shipping=extra.pop("shipping", 0))
+    ad.analysis = analyzer.make_realistic(analysis, ad)
+    return {**ad.to_dict(), "status": "analyzed", "first_seen": (NOW - timedelta(hours=hours)).isoformat(), **extra}
+
+
+def rank(**kwargs):
+    return rank_item(item(**kwargs), now=NOW)
+
+
+@pytest.mark.parametrize("price, verdict", [(60, "acheter"), (120, "acheter"), (121, "negocier"), (150, "negocier"),
+                                            (151, "passer"), (400, "passer")])
+def test_verdict_follows_the_max_price(price, verdict):
+    result = rank(price=price)
+    assert result["verdict"] == verdict and result["limit"] == 120
+    low, high = BANDS[verdict]
+    assert low <= result["index"] <= high
+
+
+def test_better_price_always_ranks_higher():
+    orders = [rank(price=p)["order"] for p in range(45, 200, 5)]  # en dessous : « prix anormalement bas »
+    assert orders == sorted(orders, reverse=True) and len(set(orders)) == len(orders)  # aucune égalité
+
+
+def test_absolute_profit_matters_at_equal_discount():
+    """Même décote : 100 € de bénéfice passent avant 10 €."""
+    big = rank(price=100, resale=200)
+    small = rank(price=10, resale=20, title="Souris Logitech", market=None)
+    assert big["index"] > small["index"]
+
+
+def test_offer_gives_the_price_to_propose_to_the_seller():
+    vinted = rank(price=130, source="vinted", shipping=None)  # 142,20 € frais et port compris
+    assert vinted["verdict"] == "negocier" and vinted["limit"] == 120 and vinted["offer"] == 108
+    assert "22 € au-dessus de l'achat max" in vinted["minus"]
+
+
+@pytest.mark.parametrize("change, reason", [
+    ({"analysis": {"type_affaire": "reparation", "panne_probable": "inconnue"}}, "panne inconnue"),
+    ({"analysis": {"type_affaire": "reparation", "panne_probable": "écran", "facilite_reparation": 3}},
+     "réparation difficile"),
+    ({"score": 4}, "l'IA y voit un risque"),
+    ({"price": 20}, "prix anormalement bas"),
+    ({"price_mode": "enchere", "analysis": {"marge_nette_estimee": 60}}, "enchère en cours"),
+    ({"seller": {"positive_pct": 88, "reviews": 40}}, "vendeur mal noté"),
+    ({"signals": ["pièce ou accessoire (pas l'appareil complet)"]}, "pièce ou accessoire"),
+    ({"market_deep": {"confiance": "faible"}}, "peu de prix réels trouvés"),
+])
+def test_good_price_with_a_doubt_is_to_check_and_says_why(change, reason):
+    sure, doubtful = rank(price=80), rank(**{"price": 80, **change})
+    assert sure["verdict"] == "acheter" and sure["check"] is None
+    assert doubtful["verdict"] == "verifier" and doubtful["check"] == reason
+    assert doubtful["index"] < sure["index"]
+
+
+def test_heavy_fault_or_lost_auction_is_not_worth_it():
+    assert rank(price=80, score=2)["verdict"] == "passer"  # panne lourde selon l'IA
+    assert rank(price=140, price_mode="enchere")["verdict"] == "passer"  # l'enchère ne redescendra pas
+
+
+def test_unknown_price_or_value_goes_to_the_middle():
+    no_price = rank(price=None)
+    no_value = rank_item({"title": "Objet", "source": "ebay", "price": 50, "status": "analyzed"}, now=NOW)
+    for result, reason in ((no_price, "prix à demander"), (no_value, "valeur inconnue")):
+        assert result["verdict"] == "verifier" and 40 <= result["index"] <= 55 and reason in result["minus"]
+
+
+def test_freshness_price_drop_and_distance():
+    base = rank(price=110)["order"]
+    drop = {"from": 160, "to": 110, "at": (NOW - timedelta(hours=3)).isoformat()}
+    assert rank(price=110, hours=1)["order"] > base > rank(price=110, hours=24 * 40)["order"]
+    dropped = rank(price=110, price_drop=drop)
+    assert dropped["order"] > base and "prix baissé de 50 €" in dropped["plus"]
+    pickup = {"price": 110, "source": "leboncoin", "shipping": None}
+    near, far = rank(**pickup, distance_km=8, shippable=False), rank(**pickup, distance_km=240, shippable=False)
+    assert near["order"] > far["order"] and "à 240 km, sans envoi" in far["minus"]
+
+
+def test_tastes_follow_favorites_more_than_hidden_ads():
+    assert taste_points({"PC": (10, 0)}, "PC") > 3 and -4 < taste_points({"PC": (0, 20)}, "PC") < -2
+    assert taste_points(None, "PC") == taste_points({}, None) == 0
+
+
+def test_gone_ads_are_last_whatever_their_index():
+    items = [{**i, "rank": rank_item(i, now=NOW)} for i in (item(price=60, gone=True), item(price=200))]
+    assert [i["price"] for i in sorted(items, key=order_key)] == [200, 60]
+
+
+def test_parts_never_go_before_the_devices(config):
+    """Budget IA limité : le ventilateur à 6 € ne prend plus la place d'un vrai ThinkPad."""
+    config["filters"].update(drop_uncategorized=False, min_price=0)
+    ads = [Ad(title=t, url=f"https://www.vinted.fr/items/{i}-x", source="vinted", price=p) for i, (t, p) in enumerate(
+        [("Ventilateur ThinkPad T480", 6), ("Lenovo ThinkPad T480 i5", 150), ("Lenovo ThinkPad T480 i5", 90)])]
+    for ad in ads:
+        check(ad, config)
+    assert [ad.price for ad in sorted(ads, key=promise)] == [90, 150, 6]
+
+
+def test_notifications_use_the_same_order():
+    from dealsniper.notifier import _rank
+
+    ads = [Ad.from_dict(item(price=p)) for p in (115, 70, 90)]
+    assert [ad.price for ad in _rank(ads)] == [70, 90, 115]
+    assert rank_ad(ads[1])["index"] >= rank_ad(ads[0])["index"]

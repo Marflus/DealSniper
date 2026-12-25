@@ -7,10 +7,12 @@ import json
 import sqlite3
 import statistics
 import threading
+from collections.abc import Callable, Iterable, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from .models import Ad
+from .utils.products import same_title
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS seen (
@@ -48,7 +50,13 @@ CREATE TABLE IF NOT EXISTS purchases (
 
 # Colonnes ajoutées après la première version (bases existantes mises à jour à l'ouverture).
 SEEN_COLUMNS = {"reason": "TEXT", "favorite": "INTEGER NOT NULL DEFAULT 0", "hidden": "INTEGER NOT NULL DEFAULT 0",
-                "fingerprint": "TEXT"}
+                "fingerprint": "TEXT",
+                "first_seen": "TEXT",   # première fois que l'annonce a été vue (seen_at change à chaque nouvel examen)
+                "criteria": "TEXT",     # empreintes des critères avec lesquels elle a été écartée (filters.criteria_id)
+                "reviewed": "INTEGER NOT NULL DEFAULT 0"}  # déjà passée en revue dans le tri rapide
+ITEM_COLUMNS = "data, status, score, notified, seen_at, reason, favorite, hidden, first_seen, reviewed"
+# Informations ajoutées après coup, gardées quand l'annonce est réexaminée.
+KEPT_DATA = ("price_drop", "price_ref", "market_deep", "image_checked_at")
 PURCHASE_FIELDS = ("title", "buy_price", "repair_cost", "estimated_resale", "sold_at", "sold_price", "notes",
                    "bought_at", "hours_spent")
 
@@ -68,6 +76,14 @@ def _dumps(data: dict) -> str:
 
 def _marks(n: int) -> str:
     return ",".join("?" * n)
+
+
+def _item(row: tuple) -> dict:
+    """Ligne de la table `seen` (ITEM_COLUMNS) → annonce telle que l'interface la reçoit."""
+    data, status, score, notified, seen_at, reason, favorite, hidden, first_seen, reviewed = row
+    return {**json.loads(data or "{}"), "status": status, "score": score, "notified": bool(notified),
+            "seen_at": seen_at, "first_seen": first_seen or seen_at, "reason": reason, "favorite": bool(favorite),
+            "hidden": bool(hidden), "reviewed": bool(reviewed)}
 
 
 class Database:
@@ -141,19 +157,34 @@ class Database:
         """Enregistre une annonce traitée (favori / masquée conservés si elle l'était déjà)."""
         await self.remember_many([(ad, status, notified, reason, fingerprint)])
 
-    async def remember_many(self, rows: list[tuple[Ad, str, bool, str | None, str | None]]) -> None:
-        """Plusieurs annonces d'un coup, en une transaction : [(annonce, statut, notifiée, raison, empreinte)]."""
+    async def remember_many(self, rows: Sequence[tuple[Ad, str, bool, str | None, str | None]],
+                            criteria: str | None = None) -> None:
+        """Plusieurs annonces d'un coup, en une transaction : [(annonce, statut, notifiée, raison, empreinte)].
+        `criteria` : critères appliqués ; une annonce écartée n'est réexaminée que s'ils changent."""
+        if rows:
+            await asyncio.to_thread(self._remember, rows, criteria)
+
+    def _remember(self, rows: Sequence[tuple[Ad, str, bool, str | None, str | None]], criteria: str | None) -> None:
         now = _stamp()
-        await asyncio.to_thread(
-            self._many,
-            "INSERT INTO seen (uid, site, status, score, notified, seen_at, data, reason, fingerprint) "
-            "VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(uid) DO UPDATE SET site = excluded.site, "
+        uids = tuple(ad.uid for ad, *_ in rows)
+        known = dict(self._sql(f"SELECT uid, data FROM seen WHERE uid IN ({_marks(len(uids))})", uids))
+        values = []
+        for ad, status, notified, reason, fingerprint in rows:
+            data, old = ad.to_dict(), json.loads(known.get(ad.uid) or "{}")
+            data.update({key: old[key] for key in KEPT_DATA if key in old})
+            if old.get("image") and not data.get("image"):
+                data["image"] = old["image"]
+            values.append((ad.uid, ad.source, status, ad.score if ad.analysis else None, int(notified), now, now,
+                           _dumps(data), reason, fingerprint, criteria))
+        self._many(
+            "INSERT INTO seen (uid, site, status, score, notified, seen_at, first_seen, data, reason, fingerprint, "
+            "criteria) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(uid) DO UPDATE SET site = excluded.site, "
             "status = excluded.status, score = excluded.score, notified = excluded.notified, "
-            "seen_at = excluded.seen_at, data = excluded.data, reason = excluded.reason, "
-            "fingerprint = excluded.fingerprint",
-            [(ad.uid, ad.source, status, ad.score if ad.analysis else None, int(notified), now,
-              _dumps(ad.to_dict()), reason, fingerprint) for ad, status, notified, reason, fingerprint in rows],
-        )
+            "seen_at = excluded.seen_at, first_seen = COALESCE(first_seen, seen_at), data = excluded.data, "
+            "reason = excluded.reason, fingerprint = excluded.fingerprint, criteria = CASE "
+            "WHEN excluded.criteria IS NULL OR instr(COALESCE(criteria, ''), excluded.criteria) > 0 THEN criteria "
+            "ELSE substr(COALESCE(criteria, '') || ' ' || excluded.criteria, -180) END",  # les 20 dernières
+            values)
 
     def count_failures(self, uids: list[str]) -> dict[str, int]:
         """Ajoute un échec d'analyse IA à chaque annonce ; renvoie le nombre d'échecs de chacune."""
@@ -173,44 +204,64 @@ class Database:
                                 tuple(uids))
         return {uid for (uid,) in rows}
 
-    def by_uids(self, uids: list[str]) -> list[dict]:
-        """Annonces précises (format de `search`), ex. les résultats d'une recherche ponctuelle."""
-        if not uids:
-            return []
-        rows = self._sql("SELECT data, status, score, notified, seen_at, reason, favorite, hidden FROM seen "
-                         f"WHERE uid IN ({_marks(len(uids))})", tuple(uids))
-        out = []
-        for data, status, score, notified, seen_at, reason, favorite, hidden in rows:
-            ad = json.loads(data or "{}")
-            ad.update(status=status, score=score, notified=bool(notified), seen_at=seen_at, reason=reason,
-                      favorite=bool(favorite), hidden=bool(hidden))
-            out.append(ad)
-        return out
+    async def rejected_to_recheck(self, prices: dict[str, float | None], criteria: str) -> set[str]:
+        """Annonces écartées qui méritent un nouvel examen : jamais vues avec ces critères (réglages changés, écartée
+        par une recherche ponctuelle…), ou dont le prix a baissé depuis."""
+        if not prices:
+            return set()
+        rows = await self._asql(
+            "SELECT uid, COALESCE(criteria, ''), json_extract(data, '$.price') FROM seen "
+            f"WHERE status = 'rejected' AND uid IN ({_marks(len(prices))})", tuple(prices))
+        due = set()
+        for uid, already, old in rows:
+            price = prices[uid]
+            if criteria not in already or (price is not None and old is not None and price < old):
+                due.add(uid)
+        return due
 
-    async def duplicate_of(self, fingerprint: str, site: str, days: int = 14) -> str | None:
-        """Site d'une annonce identique déjà vue ailleurs récemment (même modèle / titre et même prix)."""
-        since = _stamp(-timedelta(days=days))
-        rows = await self._asql("SELECT site FROM seen WHERE fingerprint = ? AND site != ? AND seen_at >= ? LIMIT 1",
-                                (fingerprint, site, since))
-        return rows[0][0] if rows else None
+    def by_uids(self, uids: Iterable[str]) -> list[dict]:
+        """Annonces précises (format de `search`), ex. les résultats d'une recherche ponctuelle."""
+        wanted = tuple(uids)
+        if not wanted:
+            return []
+        return [_item(row) for row in
+                self._sql(f"SELECT {ITEM_COLUMNS} FROM seen WHERE uid IN ({_marks(len(wanted))})", wanted)]
+
+    async def duplicate_of(self, fingerprint: str, site: str, days: int = 14, title: str | None = None) -> str | None:
+        """Site où la même annonce a déjà été retenue récemment : même modèle, même prix, et même titre à peu de choses
+        près s'il est donné. Deux T480 à 150 € n'ont rien d'un doublon ; et la copie d'une annonce écartée ailleurs
+        (trop loin, sans envoi…) reste intéressante."""
+        rows = await self._asql(
+            "SELECT site, json_extract(data, '$.title') FROM seen "
+            "WHERE fingerprint = ? AND site != ? AND seen_at >= ? AND status = 'analyzed'",
+            (fingerprint, site, _stamp(-timedelta(days=days))))
+        return next((where for where, other in rows if title is None or same_title(title, other or "")), None)
+
+    def tastes(self) -> dict[str, tuple[int, int]]:
+        """Goûts appris, par catégorie : (favoris + achats, masquées)."""
+        counts: dict[str, list[int]] = {}
+        for category, favorite, hidden in self._sql(
+                "SELECT COALESCE(json_extract(data, '$.category'), '?'), favorite, hidden FROM seen "
+                "WHERE favorite = 1 OR hidden = 1"):
+            entry = counts.setdefault(category, [0, 0])
+            entry[0] += favorite
+            entry[1] += hidden
+        for category, bought in self._sql("SELECT category, COUNT(*) FROM purchases WHERE category IS NOT NULL "
+                                          "GROUP BY category"):
+            counts.setdefault(category, [0, 0])[0] += bought
+        return {category: (liked, hidden) for category, (liked, hidden) in counts.items()}
 
     def preferences(self) -> dict[str, int]:
-        """Goûts appris : par catégorie, nombre de favoris moins nombre de masquées (pour re-trier)."""
-        rows = self._sql("SELECT data, favorite, hidden FROM seen WHERE favorite = 1 OR hidden = 1")
-        weights: dict[str, int] = {}
-        for data, favorite, hidden in rows:
-            category = (json.loads(data or "{}").get("category")) or "?"
-            weights[category] = weights.get(category, 0) + (1 if favorite else 0) - (1 if hidden else 0)
-        return weights
+        """Par catégorie : favoris (et achats) moins masquées."""
+        return {category: liked - hidden for category, (liked, hidden) in self.tastes().items()}
 
-    def mark(self, uid: str, favorite: bool | None = None, hidden: bool | None = None) -> bool:
-        """Favori / masquée ; False si l'annonce est inconnue."""
+    def mark(self, uid: str, **marks: bool | None) -> bool:
+        """Favori (`favorite`), masquée (`hidden`), passée en revue (`reviewed`) ; False si l'annonce est inconnue."""
         if not self._sql("SELECT 1 FROM seen WHERE uid = ?", (uid,)):
             return False
-        if favorite is not None:
-            self._sql("UPDATE seen SET favorite = ? WHERE uid = ?", (int(favorite), uid))
-        if hidden is not None:
-            self._sql("UPDATE seen SET hidden = ? WHERE uid = ?", (int(hidden), uid))
+        for column in ("favorite", "hidden", "reviewed"):
+            if marks.get(column) is not None:
+                self._sql(f"UPDATE seen SET {column} = ? WHERE uid = ?", (int(bool(marks[column])), uid))
         return True
 
     # --- achats ---------------------------------------------------------------------
@@ -252,22 +303,15 @@ class Database:
                only: str | None = None) -> list[dict]:
         """Annonces récentes pour l'interface (les filtres fins sont faits dans le navigateur).
         `only` : "favorite" ou "hidden" pour ne lire que les favoris / les masquées (vues dédiées)."""
-        since = _stamp(-timedelta(days=days))
-        query = "SELECT data, status, score, notified, seen_at, reason, favorite, hidden FROM seen WHERE seen_at >= ?"
-        params: list = [since]
-        if status:
-            query += " AND status = ?"
-            params.append(status)
+        where = "seen_at >= ? AND status = ?"
         if only in ("favorite", "hidden"):
-            query += f" AND {only} = 1"  # nom de colonne choisi parmi deux valeurs fixes
-        rows = self._sql(query + " ORDER BY seen_at DESC LIMIT ?", (*params, limit))
-        ads = []
-        for data, row_status, score, notified, seen_at, reason, favorite, hidden in rows:
-            ad = json.loads(data or "{}")
-            ad.update(status=row_status, score=score, notified=bool(notified), seen_at=seen_at, reason=reason,
-                      favorite=bool(favorite), hidden=bool(hidden))
-            ads.append(ad)
-        return ads
+            where += f" AND {only} = 1"  # nom de colonne choisi parmi deux valeurs fixes
+        rows = []
+        # Une limite par statut : les écartées, dix fois plus nombreuses, ne chassent plus les annonces notées.
+        for wanted in (status,) if status else ("analyzed", "rejected"):
+            rows += self._sql(f"SELECT {ITEM_COLUMNS} FROM seen WHERE {where} ORDER BY seen_at DESC LIMIT ?",
+                              (_stamp(-timedelta(days=days)), wanted, limit))
+        return sorted(map(_item, rows), key=lambda ad: ad["seen_at"], reverse=True)
 
     def ad_data(self, uid: str) -> dict | None:
         rows = self._sql("SELECT data FROM seen WHERE uid = ?", (uid,))
@@ -281,9 +325,13 @@ class Database:
             data["image_checked_at"] = _stamp()
             self._save_data([(uid, data)])
 
-    def record_price_drops(self, prices: dict[str, float], min_drop: float) -> list[dict]:
-        """Prix en baisse d'au moins `min_drop` sur une annonce déjà vue : met à jour le prix stocké
-        et renvoie {uid, title, status, score, from, to, pct} (signal d'achat fort)."""
+    def record_price_drops(self, prices: dict[str, float], min_drop: float,
+                           reprice: Callable[[dict], dict | None] | None = None) -> list[dict]:
+        """Prix du jour des annonces déjà vues, à la baisse comme à la hausse ; renvoie les baisses à signaler :
+        {uid, title, status, score, margin, from, to, pct}.
+
+        Une baisse compte à partir de `min_drop` € ou de 10 % (3 € au moins), cumulée depuis le dernier prix signalé :
+        trois petites baisses de 5 € finissent par alerter. `reprice` : recalcule l'analyse au nouveau prix."""
         if not prices:
             return []
         rows = self._sql(f"SELECT uid, data, status, score FROM seen WHERE uid IN ({_marks(len(prices))})",
@@ -291,19 +339,30 @@ class Database:
         drops, updates = [], []
         for uid, data, status, score in rows:
             ad = json.loads(data or "{}")
-            old = ad.get("price")
-            new = prices.get(uid)
-            if old is None or new is None or new > old - min_drop:
+            old, new = ad.get("price"), prices[uid]
+            if old is None or new is None or abs(new - old) < 0.01:
                 continue
+            ref = ad.get("price_ref") or old
+            fall, shown = ref - new, ad.get("price_drop")
+            notable = fall >= min_drop or fall >= max(3, 0.10 * ref)
             ad["price"] = new
             if ad.get("total_price") is not None:
                 ad["total_price"] = round(new + (ad.get("shipping") or 0), 2)
-            ad["price_drop"] = {"from": old, "to": new, "at": _stamp()}
-            updates.append((uid, ad))
-            drops.append({"uid": uid, "title": ad.get("title", ""), "status": status, "score": score,
-                          "url": ad.get("url", ""), "from": old, "to": new,
-                          "pct": round(100 * (old - new) / old) if old else 0})
-        self._save_data(updates)
+            ad["price_ref"] = new if notable or new > ref else ref
+            if notable:
+                ad["price_drop"] = {"from": max(ref, (shown or {}).get("from") or 0), "to": new, "at": _stamp()}
+            elif shown and new < shown["from"]:
+                ad["price_drop"] = {**shown, "to": new}
+            else:
+                ad.pop("price_drop", None)  # remontée au prix d'avant
+            if reprice and (analysis := reprice(ad)):
+                ad["analysis"], score = analysis, analysis.get("score_rentabilite", score)
+            updates.append((_dumps(ad), score, uid))
+            if notable:
+                drops.append({"uid": uid, "title": ad.get("title", ""), "status": status, "score": score,
+                              "url": ad.get("url", ""), "from": ref, "to": new, "pct": round(100 * fall / ref),
+                              "margin": (ad.get("analysis") or {}).get("marge_nette_estimee")})
+        self._many("UPDATE seen SET data = ?, score = ? WHERE uid = ?", updates)
         return drops
 
     def set_availability(self, statuses: dict[str, str], checked_at: str) -> None:
@@ -314,6 +373,16 @@ class Database:
         rows = self._sql(f"SELECT uid, data FROM seen WHERE uid IN ({_marks(len(known))})", tuple(known))
         self._save_data([(uid, {**json.loads(data or "{}"), "gone": known[uid] == "gone", "checked_at": checked_at})
                          for uid, data in rows])
+
+    def note_listed(self, statuses: dict[str, str]) -> None:
+        """Annonces revues dans la liste d'un site : « gone » (vendue, réservée) ou « active ». N'écrit que les
+        changements : presque toutes sont encore en vente."""
+        if not statuses:
+            return
+        rows = self._sql("SELECT uid, COALESCE(json_extract(data, '$.gone'), 0) FROM seen "
+                         f"WHERE uid IN ({_marks(len(statuses))})", tuple(statuses))
+        changed = {uid: statuses[uid] for uid, gone in rows if bool(gone) != (statuses[uid] == "gone")}
+        self.set_availability(changed, _stamp())
 
     def update_analysis(self, uid: str, analysis: dict) -> None:
         """Remplace l'analyse d'une annonce (ex. recalcul après une baisse de prix), note comprise."""

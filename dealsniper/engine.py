@@ -15,7 +15,7 @@ import threading
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from . import analyzer, filters, notifier
+from . import analyzer, filters, notifier, ranking
 from . import progress as progress_module
 from . import watch as watchlist_match
 from .config import data_dir, load_config
@@ -65,6 +65,7 @@ class Engine:
         self.config = config
         self.market = market
         self.brands = market.brands if market else category_brands(config)
+        self.criteria = filters.criteria_id(config)
         self.progress = progress or Progress()
         self.db = db
         self.http = http
@@ -126,15 +127,20 @@ class Engine:
                     "analysées": 0, "notifiées": 0}
         uids = [ad.uid for ad in listed]
         RUN_UIDS.update(uids)
-        new_uids = await self.db.unseen(uids)
+        unseen = await self.db.unseen(uids)
         if self.config.get("recheck_rejected"):
             # Recherche ponctuelle : critères différents → les annonces déjà écartées sont réévaluées
             # (les annonces déjà notées par l'IA ne sont pas repayées : elles figurent dans le compte rendu).
-            new_uids |= await self.db.rejected_among(uids)
+            again = await self.db.rejected_among(uids)
+        else:  # écartées avec d'autres critères, ou dont le prix a baissé : nouvel examen, gratuit
+            again = await self.db.rejected_to_recheck({ad.uid: ad.price for ad in listed}, self.criteria)
+        new_uids = unseen | again
         # Annonces déjà vues mais enregistrées sans photo : on complète avec celle de la liste (aucune requête).
         await self.db.fill_images({ad.uid: ad.image for ad in listed if ad.image and ad.uid not in new_uids})
         new_ads = list({ad.uid: ad for ad in listed if ad.uid in new_uids}.values())
-        await self._price_drops([ad for ad in listed if ad.uid not in new_uids])
+        await self._price_drops([ad for ad in listed if ad.uid not in unseen])
+        await self._still_for_sale([ad for ad in listed if ad.uid not in new_uids])
+        await self._recall([ad for ad in new_ads if ad.uid in again])
         if self.market:
             await self.market.observe(listed)  # cote : chaque prix vu enrichit la référence (gratuit)
         if self.config["analyzer"].get("enabled", True) and await self.budget_left() == 0:
@@ -166,8 +172,8 @@ class Engine:
         async with self._ai_lock:
             sent = await asyncio.to_thread(notifier.notify, result.analyzed, self.config)
         sent_uids = {ad.uid for ad in sent}
-        await self.db.remember_many([(ad, "analyzed", ad.uid in sent_uids, None, prints.get(ad.uid))
-                                     for ad in result.analyzed] + dropped)
+        await self.db.remember_many([*[(ad, "analyzed", ad.uid in sent_uids, None, prints.get(ad.uid))
+                                       for ad in result.analyzed], *dropped], self.criteria)
         await self._count_failures(result.failed, prints)
         stats.update(analysées=len(result.analyzed), notifiées=len(sent))
         if refused:
@@ -186,8 +192,11 @@ class Engine:
         Renvoie (refus d'accès éventuel, annonces écartées par leur description)."""
         limit = int(site.cfg.get("max_details", getattr(site, "max_details_default", 15)))
         floor = int(self.config["notifier"].get("watch_score") or 5) - 1  # au moins proches d'une alerte
-        best = sorted((a for a in result.analyzed if (a.score or 0) >= floor), key=lambda a: -(a.score or 0))[:limit]
-        reread, dropped, refused = [], [], None
+        best = sorted((a for a in result.analyzed if (a.score or 0) >= floor),
+                      key=lambda a: -ranking.rank_ad(a, self.config)["order"])[:limit]
+        reread: list[Ad] = []
+        dropped: list[tuple[Ad, str, bool, str | None, str | None]] = []
+        refused = None
         for i, ad in enumerate(best, 1):
             if self.stopping.is_set():
                 break
@@ -211,6 +220,8 @@ class Engine:
                 dropped.append((ad, "rejected", False, reason, prints.get(ad.uid)))
             else:
                 reread.append(ad)
+        if self.market:  # panne découverte dans la description : le prix sort de la cote des appareils qui marchent
+            await self.market.observe([*reread, *(row[0] for row in dropped)])
         if reread:
             self.progress.update(site.label, f"nouvelle note de {len(reread)} annonce(s) avec leur description")
             async with self._ai_lock:
@@ -247,7 +258,8 @@ class Engine:
         if given_up:
             log.warning("%d annonce(s) abandonnée(s) après %d échecs d'analyse IA", len(given_up), MAX_AI_ATTEMPTS)
             reason = f"analyse IA impossible ({MAX_AI_ATTEMPTS} essais)"
-            await self.db.remember_many([(ad, "rejected", False, reason, prints.get(ad.uid)) for ad in given_up])
+            await self.db.remember_many([(ad, "rejected", False, reason, prints.get(ad.uid)) for ad in given_up],
+                                        self.criteria)
 
     def _check(self, ad: Ad) -> str | None:
         """Raison de rejet par le filtre ; une annonce surveillée n'est jamais écartée
@@ -255,22 +267,36 @@ class Engine:
         reason = filters.check(ad, self.config)
         return None if ad.watched else reason
 
+    def _reprice(self, data: dict[str, Any]) -> dict[str, Any] | None:
+        """Analyse d'une annonce enregistrée, recalculée à son prix du jour (sans nouvel appel IA)."""
+        cost = cost_of(data, self.config)
+        return analyzer.reprice(data.get("analysis"), cost.total if cost else None, data.get("price_mode", "fixe"))
+
     async def _price_drops(self, already_seen: list[Ad]) -> None:
-        """Annonces déjà vues dont le prix a baissé : prix mis à jour, alerte pour celles déjà notées."""
+        """Annonces déjà vues dont le prix a changé : prix, marge et note mis à jour ; alerte pour les vraies baisses
+        d'annonces déjà notées."""
         prices = {ad.uid: ad.price for ad in already_seen if ad.price is not None}
         min_drop = float(self.config["filters"].get("price_drop_min_eur") or 10)
-        drops = await asyncio.to_thread(self.db.record_price_drops, prices, min_drop)
-        for drop in drops:  # marge et note recalculées au nouveau prix (sans nouvel appel IA)
-            data = await asyncio.to_thread(self.db.ad_data, drop["uid"]) or {}
-            cost = cost_of(data, self.config)
-            analysis = analyzer.reprice(data.get("analysis"), cost.total if cost else None,
-                                        data.get("price_mode", "fixe"))
-            if analysis and analysis is not data.get("analysis"):
-                await asyncio.to_thread(self.db.update_analysis, drop["uid"], analysis)
-                drop.update(score=analysis["score_rentabilite"], margin=analysis.get("marge_nette_estimee"))
+        drops = await asyncio.to_thread(self.db.record_price_drops, prices, min_drop, self._reprice)
         notable = [d for d in drops if d["status"] == "analyzed" and (d["score"] or 0) >= 1]
         if notable and notifier.enabled(self.config):
             await asyncio.to_thread(notifier.notify_price_drops, notable)
+
+    async def _still_for_sale(self, already_seen: list[Ad]) -> None:
+        """La liste du site dit aussi si une annonce connue est vendue ou réservée, ou de nouveau en vente (gratuit)."""
+        sold = {ad.uid: "gone" if filters.sold_problem(ad, self.config["filters"]) else "active"
+                for ad in already_seen}
+        await asyncio.to_thread(self.db.note_listed, sold)
+
+    async def _recall(self, again: list[Ad]) -> None:
+        """Annonces réexaminées : on reprend la description et la photo déjà lues, sans rouvrir leur fiche."""
+        known = {data.get("uid"): data for data in await asyncio.to_thread(self.db.by_uids, [ad.uid for ad in again])}
+        for ad in again:
+            old = known.get(ad.uid) or {}
+            if len(old.get("description") or "") > len(ad.description):
+                ad.description = old["description"]
+            ad.image = ad.image or old.get("image") or None
+            ad.seller = ad.seller or old.get("seller")
 
     async def _select(self, site: Site, listed: list[Ad], new_ads: list[Ad],
                       prints: dict[str, str | None]) -> list[Ad]:
@@ -280,15 +306,18 @@ class Engine:
            `max_ads_per_run` : les autres ne sont pas « vues » et reviendront au prochain passage,
            sans qu'on ait lu leur fiche pour rien.
         """
-        kept, rejected = [], []
+        kept: list[Ad] = []
+        rejected: list[tuple[Ad, str, bool, str | None, str | None]] = []
         for i, ad in enumerate(new_ads, 1):
             if self.stopping.is_set():
                 break  # annulé : les annonces restantes ne sont pas « vues », elles reviendront
             self.progress.update(site.label, f"{len(listed)} annonces · tri des nouvelles {i}/{len(new_ads)}")
             prints[ad.uid] = fingerprint(ad, self.brands)
             ad.watched = watchlist_match.matches(ad, self.config.get("watchlist") or [])
-            duplicate = prints[ad.uid] and await self.db.duplicate_of(prints[ad.uid], ad.source)
+            key = prints[ad.uid]
+            duplicate = await self.db.duplicate_of(key, ad.source, title=ad.title) if key else None
             # Une annonce surveillée passe outre la catégorie, la zone et la cote (mais pas les doublons).
+            reason: str | None
             if duplicate:
                 reason = f"doublon d'une annonce déjà vue sur {SITE_LABELS.get(duplicate, duplicate)}"
             else:
@@ -299,12 +328,13 @@ class Engine:
                 rejected.append((ad, "rejected", False, reason, prints[ad.uid]))
             else:
                 kept.append(ad)
-        await self.db.remember_many(rejected)
+        await self.db.remember_many(rejected, self.criteria)
 
-        # Les plus prometteuses d'abord (veilles, puis signaux, puis prix) ; plafond d'analyse appliqué ici.
-        kept.sort(key=lambda ad: (not ad.watched, *filters.priority(ad)))
+        # Les plus prometteuses d'abord (veilles, puis prix face à la valeur attendue) ; plafond d'analyse appliqué ici.
+        kept.sort(key=lambda ad: ranking.promise(ad, self.config))
         cap = int(self.config["analyzer"].get("max_ads_per_run") or 0)
-        candidates, rejected = [], []
+        candidates: list[Ad] = []
+        rejected = []
         # Fiches ouvertes par passage (une page de plus chacune) : les plus prometteuses d'abord, les
         # suivantes sont notées avec les seules infos de la liste.
         max_details = site.cfg.get("max_details", getattr(site, "max_details_default", None))
@@ -332,7 +362,7 @@ class Engine:
                         continue
                 candidates.append(ad)
         finally:
-            await self.db.remember_many(rejected)  # même si le site refuse l'accès en cours de route
+            await self.db.remember_many(rejected, self.criteria)  # même si le site refuse l'accès en cours de route
         return candidates
 
     async def _process_without_ai(self, site: Site, candidates: list[Ad], prints: dict[str, str | None],

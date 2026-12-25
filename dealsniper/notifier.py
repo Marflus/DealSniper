@@ -14,6 +14,7 @@ import requests
 from .config import env
 from .filters import desirable_brand
 from .models import Ad
+from .ranking import rank_ad
 
 log = logging.getLogger(__name__)
 
@@ -224,9 +225,13 @@ class Notifier:
         return ok
 
 
-def _rank(ads: list[Ad]) -> list[Ad]:
-    # marge None possible (mode sans IA, enchère) : classée comme 0
-    return sorted(ads, key=lambda a: (-a.score, -((a.analysis or {}).get("marge_nette_estimee") or 0)))
+def _rank(ads: list[Ad], config: dict[str, Any] | None = None) -> list[Ad]:
+    """Meilleures affaires d'abord, dans le même ordre que l'interface (ranking.py)."""
+    def key(ad: Ad) -> tuple[float, int, float]:
+        rank = rank_ad(ad, config)
+        return -rank["index"], -ad.score, -(rank["margin"] or 0)
+
+    return sorted(ads, key=key)
 
 
 def enabled(config: dict[str, Any]) -> bool:
@@ -272,8 +277,8 @@ def notify(ads: list[Ad], config: dict[str, Any]) -> list[Ad]:
         return instant_margin is None or (margin is not None and margin >= float(instant_margin))
 
     analyzed = [a for a in ads if wanted(a)]
-    good = _rank([a for a in analyzed if a.score >= min_score or getattr(a, "watched", False)])
-    watch = _rank([a for a in analyzed if watch_score is not None and int(watch_score) <= a.score < min_score])
+    good = _rank([a for a in analyzed if a.score >= min_score or getattr(a, "watched", False)], config)
+    watch = _rank([a for a in analyzed if watch_score is not None and int(watch_score) <= a.score < min_score], config)
     pepites = [a for a in good if is_pepite(a)]
     grouped = [a for a in good if not is_pepite(a)]  # bonnes affaires, mais regroupées
     notifier = Notifier()

@@ -28,6 +28,7 @@ from ruamel.yaml.comments import CommentedMap, CommentedSeq
 from ruamel.yaml.scalarstring import DoubleQuotedScalarString
 
 from .. import progress, purchases
+from ..catalog import known_model
 from ..config import DEFAULT_SAVED_SEARCHES, DESIRABLE_BRANDS, config_file, data_dir, env, load_config
 from ..costs import cost_of, offer_for
 from ..db import Database
@@ -1069,6 +1070,8 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
             filters = config["filters"]
             # Résultats sans rapport avec AUCUNE des recherches : écartés (les sites renvoient des articles voisins).
             filters["query_groups"] = [query_words(q) for q in queries]
+            models = [known_model(q) for q in queries]  # modèles précis : un autre modèle de la marque est hors sujet
+            filters["query_models"] = models if all(models) else None
             filters["drop_uncategorized"] = False      # ne pas écarter un terme hors catégories
             filters["ignore_category_budget"] = True   # seul VOTRE prix max compte (pas les budgets des catégories)
             filters["default_max_budget"] = None

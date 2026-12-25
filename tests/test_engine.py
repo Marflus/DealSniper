@@ -90,7 +90,7 @@ def test_two_step_processing(monkeypatch, config):
 
     site, first, second, recap = asyncio.run(go())
     # Canapé : rejeté sur la liste, aucune requête de détail. Latitude : rejeté après lecture du détail.
-    assert site.details == ["ebay:100000000001", "ebay:100000000003"]
+    assert site.details == ["ebay:100000000003", "ebay:100000000001"]  # la mieux placée face à sa valeur d'abord
     assert first == {"listées": 3, "nouvelles": 3, "retenues": 1, "analysées": 1, "notifiées": 1}
     assert second["nouvelles"] == 0
     assert [ad.title for ad in recap] == ["ThinkPad T480 sans SSD"]
@@ -409,14 +409,15 @@ def test_price_drop_detection(tmp_path):
                 analysis={"score_rentabilite": 8})
         await db.remember(ad, "analyzed")
         big = db.record_price_drops({ad.uid: 90.0}, 10)   # −30 € : signalé
-        small = db.record_price_drops({ad.uid: 85.0}, 10)  # −5 € depuis 90 : ignoré
+        small = db.record_price_drops({ad.uid: 85.0}, 10)  # −5 € depuis 90 : pas d'alerte, mais prix à jour
         stored = db.ad_data(ad.uid)
         db.close()
         return big, small, stored
 
     big, small, stored = asyncio.run(scenario())
     assert big and big[0]["pct"] == 25 and big[0]["to"] == 90
-    assert small == [] and stored["price"] == 90 and stored["price_drop"]["from"] == 120
+    assert small == [] and stored["price"] == 85
+    assert (stored["price_drop"]["from"], stored["price_drop"]["to"]) == (120, 85)
 
 
 def test_max_ads_per_run_caps_candidates(monkeypatch, config):
@@ -482,16 +483,16 @@ def test_watched_ad_survives_detail_and_drop_ignores_shipping(monkeypatch, confi
             first = await eng.process(site)
             site.price = 75  # −5 € : sous le seuil de 10 €, même avec 8 € de port
             await eng.process(site)
-            unchanged = db.ad_data("ebay:100000000003")["price"]
+            small = db.ad_data("ebay:100000000003")
             site.price = 60  # −20 €
             await eng.process(site)
             dropped = db.ad_data("ebay:100000000003")
         db.close()
-        return first, unchanged, dropped
+        return first, small, dropped
 
-    first, unchanged, dropped = asyncio.run(go())
+    first, small, dropped = asyncio.run(go())
     assert first["retenues"] == 2  # ThinkPad + Latitude surveillé malgré « carte mère oxydée »
-    assert unchanged == 80
+    assert small["price"] == 75 and "price_drop" not in small  # prix à jour, sans alerte
     assert dropped["price"] == 60 and dropped["total_price"] == 68 and dropped["price_drop"]["from"] == 80
 
 
@@ -785,8 +786,8 @@ def test_detail_pages_are_capped_per_run(monkeypatch, config):
         return site, stats
 
     site, stats = asyncio.run(go())
-    assert site.details == ["ebay:100000000001"]  # Latitude non ouverte : pas de « carte mère oxydée » vue
-    assert stats["retenues"] == 2
+    assert site.details == ["ebay:100000000003"]  # seule la mieux placée est ouverte, après la notation
+    assert stats["retenues"] == 2 and stats["analysées"] == 1  # sa fiche dit « carte mère oxydée » : écartée
 
 
 def test_vinted_and_leboncoin_detail_defaults():
