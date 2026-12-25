@@ -67,9 +67,10 @@ def test_quote_from_seen_ads_then_from_ebay_sample(tmp_path):
         return t480, v10, again, calls
 
     t480, v10, again, calls = asyncio.run(scenario())
-    assert (t480.median, t480.count, t480.source) == (220, 5, "annonces")
-    assert (v10.median, v10.count, v10.source) == (170, 5, "ebay")
-    assert again.median == 170 and calls == ["dyson v10"]  # échantillon demandé une seule fois
+    # 5 annonces seulement : un quart de leur médiane (220 €), trois quarts du prix de référence (220-280 €).
+    assert (t480.median, t480.count, t480.source, t480.completed) == (242, 5, "annonces", True)
+    assert (v10.median, v10.count, v10.source) == (159, 5, "ebay")  # 170 € vus, 130-180 € de référence
+    assert again.median == 159 and calls == ["dyson v10"]  # échantillon demandé une seule fois
 
 
 def test_price_history_monthly_median(tmp_path):
@@ -215,3 +216,94 @@ def test_controllers_and_games_named_after_the_platform():
     assert all(game_or_accessory(t) for t in accessories)
     assert not any(game_or_accessory(t) for t in consoles)
     assert part_or_accessory("Placa Mae Latitude E6430")
+
+
+def quotes(tmp_path, config, seen, *asked):
+    """Cotes des titres demandés, après avoir vu ces (titre, prix)."""
+    async def scenario():
+        db = Database(tmp_path / "q.db")
+        market = Market(db, config)
+        await market.observe([make_ad(i, title, price) for i, (title, price) in enumerate(seen)])
+        found = [await market.quote(make_ad(900 + i, title, 50)) for i, title in enumerate(asked)]
+        db.close()
+        return found
+
+    return asyncio.run(scenario())
+
+
+def search_config(config, query, **search):
+    config["searches"] = [{"query": query, **search}]
+    config["sites"] = {"t": {"enabled": True, "searches": []}}
+    return config
+
+
+def test_unknown_model_is_compared_with_the_ads_of_the_same_search(tmp_path, config):
+    """« Skis Rossignol » : aucun modèle connu, l'IA estimait seule. Les annonces de la recherche donnent un ordre."""
+    from dealsniper.analyzer import format_ad, make_realistic, sanitize_analysis
+
+    prices = [70, 80, 85, 90, 95, 100, 110, 120, 130, 140]
+    seen = [(f"Skis Rossignol Experience {150 + i}", p) for i, p in enumerate(prices)]
+    seen += [("Skis Rossignol fissurés", 15), ("Housse skis Rossignol", 12)]  # abîmés, accessoire : pas comparés
+    quote, other = quotes(tmp_path, search_config(config, "skis rossignol"), seen, "Skis Rossignol 160", "Skis Salomon")
+    assert (quote.model, quote.count, quote.median) == ("~ski rossignol", 10, 98)
+    assert (quote.low, quote.high) == (84, 122) and other is None
+
+    ad = make_ad(1, "Skis Rossignol 160", 50)
+    ad.market = quote.as_dict()
+    assert "annonces semblables 84-122 € (10 annonces)" in format_ad(1, ad, 200)
+    crazy = make_realistic(sanitize_analysis({"valeur_revente_estimee": 400, "score_rentabilite": 9,
+                                              "type_affaire": "revente_directe"}), ad)
+    assert crazy["valeur_typique"] == 152.5 and crazy["source_revente"] == "semblables"  # 1,25 × 122 €
+    fair = make_realistic(sanitize_analysis({"valeur_revente_estimee": 130, "score_rentabilite": 8}), ad)
+    assert fair["valeur_typique"] == 130 and fair["source_revente"] == "ia"
+
+
+def test_similar_ads_need_similar_prices_and_no_price_limit(tmp_path, config):
+    wide = [(f"Ski numéro {i}", p) for i, p in enumerate([20, 30, 45, 60, 90, 150, 220, 300, 400, 500])]
+    assert quotes(tmp_path, search_config(config, "ski"), wide, "Ski Rossignol") == [None]
+    capped = [(f"Kindle Paperwhite {i}", p) for i, p in enumerate([40, 45, 50, 52, 55, 58, 60, 62, 65])]
+    limited = search_config(config, "kindle paperwhite", max_price=70)
+    (tmp_path / "2").mkdir()
+    assert quotes(tmp_path / "2", limited, capped, "Kindle Paperwhite 11") == [None]  # les plus chères manquent
+
+
+def test_a_product_range_is_not_a_model(tmp_path, config):
+    """« Lenovo IdeaPad » va de 80 à 400 € : la médiane de la gamme écartait un IdeaPad Gaming à 200 €."""
+    from dealsniper.market import quote_key
+
+    config["searches"], config["sites"] = [], {"t": {"enabled": True, "searches": [{"query": "pc portable"}]}}
+    config["categories"].append({"name": "PC", "keywords": ["ideapad"], "max_budget": 300})
+    assert quote_key("Lenovo IdeaPad Gaming RTX", config) == "~ideapad gaming"
+    assert quote_key("Lenovo IdeaPad 3", config) == "ideapad 3"
+    assert quote_key("ThinkPad T480", config) == "thinkpad t480"
+    assert quote_key("Coque IdeaPad", config) is None
+
+
+def test_few_ads_are_completed_by_the_reference_price(tmp_path, config):
+    """Cinq annonces à 190 € ne font pas une cote de 190 € : le repère du T480 (220-280 €) pèse encore trois quarts."""
+    search_config(config, "thinkpad t480")
+    few = [("ThinkPad T480", p) for p in (180, 185, 190, 195, 200)]
+    many = [("ThinkPad T480", p) for p in range(180, 201)]
+    (quote,) = quotes(tmp_path, config, few, "ThinkPad T480 i5")
+    assert quote.median == 235 and quote.completed and quote.as_dict()["completed"]
+    (tmp_path / "2").mkdir()
+    (quote,) = quotes(tmp_path / "2", config, many, "ThinkPad T480 i5")
+    assert quote.median == 190 and not quote.completed and "completed" not in quote.as_dict()
+
+
+@pytest.mark.parametrize("text", [
+    "iPhone 11 vitre arrière fissurée", "TV Samsung plus d'image", "PS5 ne lit plus les disques",
+    "Trottinette ne charge pas", "Dyson V8 batterie à changer", "PC portable s'allume pas",
+    "Switch joy-con qui drift", "Console non testée",
+    "MacBook sans batterie", "Téléviseur LG trait vertical", "Nintendo Switch sans joy-con", "Moniteur plus de son",
+    "Enceinte partiellement fonctionnelle", "Écran avec pixels morts", "PC vendu en l'état"])
+def test_a_faulty_device_does_not_make_the_quote(text):
+    assert not is_working(text)
+
+
+@pytest.mark.parametrize("text", [
+    "ThinkPad T480 fonctionne sans problème", "Aucune panne, rien à changer", "iPhone 12 débloqué tout opérateur",
+    "Écran sans fissure ni rayure", "Perceuse Makita DHP484 sans batterie", "Dyson V10 réparé, batterie changée",
+    "PS5 parfait état de marche", "Aucun pixel mort, jamais tombé en panne", "T480 non fumeur, très bon état"])
+def test_a_working_device_makes_the_quote(text):
+    assert is_working(text)

@@ -237,8 +237,10 @@ Tout se règle depuis l'interface ; `config.yaml` reste lisible et commenté si 
    recherche correspondante, budget, France, mots interdits, déjà vendue… ;
 4. **cote du marché** (gratuit) : le modèle est reconnu dans le titre (« thinkpad t480 », « dyson v10 »…) et comparé
    au prix médian des annonces de ce modèle **en état de marche** vues ces 60 derniers jours. S'il n'y en a pas assez,
-   un échantillon d'occasions fonctionnelles est demandé à l'API eBay (gardé 7 jours). Une annonce dont la marge est
-   impossible même sans réparation est écartée **sans appel à l'IA** ;
+   un échantillon d'occasions fonctionnelles est demandé à l'API eBay (gardé 7 jours), et sous 20 annonces la cote est
+   complétée par le prix de référence du modèle. Une annonce dont la marge est impossible même sans réparation est
+   écartée **sans appel à l'IA**. Modèle inconnu (« Skis Rossignol ») : l'annonce est comparée aux autres annonces de la
+   même recherche, quand leurs prix se ressemblent et que la recherche n'a pas de prix max ;
 5. **fiche détaillée** des annonces retenues, les plus prometteuses d'abord et dans la limite du nombre maximum
    d'annonces analysées (les autres ne sont pas lues et reviennent au passage suivant), puis nouveau filtre sur la
    description ;

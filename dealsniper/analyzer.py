@@ -44,6 +44,7 @@ Règles :
 - valeur_revente_estimee : sois PRUDENT. C'est le prix auquel ce modèle exact se VEND réellement entre particuliers en France (leboncoin, eBay vendus) en quelques semaines, une fois réparé : le bas de la fourchette, jamais le prix neuf ni le prix affiché le plus haut. Décote selon l'objet : l'électronique perd vite sa valeur (un ordinateur de plus de 5 ans dépasse rarement 250-350 €) ; sport, outillage et électroménager se jugent sur la marque, l'état, l'usure et la saison (skis, vélos : modèle et année comptent). Modèle, année ou configuration inconnus : prends l'entrée de gamme et score ≤ 5.
 - « cote X € » (si fournie) = prix médian réel de ce modèle en état de marche, observé sur les annonces : ta valeur_revente_estimee ne doit pas la dépasser, sauf « jusqu'à Y € » indiqué pour une configuration supérieure.
 - « cote d'au moins X € » : les annonces les plus chères n'ont pas été vues, la vraie cote est plus haute. Estime le vrai prix du modèle, jamais moins de X.
+- « annonces semblables X-Y € » : prix courants demandés pour la même recherche, modèles et états mélangés. Situe CET objet dans la fourchette d'après son modèle, son âge et son état (en bas s'il est ancien, abîmé ou mal décrit) ; n'en sors que pour une raison visible dans l'annonce.
 - « lot de N » : valeur_revente_estimee et cout_piece_estime valent pour le lot entier.
 - « repère X-Y € » (si fourni) = prix courant d'occasion de ce modèle en état de marche : ta valeur_revente_estimee reste dans cette fourchette (le bas si l'état, la version ou la configuration sont incertains, le haut seulement pour une version haut de gamme ou un très bon état avec accessoires).
 - cout_piece_estime : prix réel de la pièce neuve ou d'occasion + petit matériel ; jamais 0 pour une réparation.
@@ -112,6 +113,8 @@ def _quote_text(market: dict[str, Any]) -> str:
     """La cote, dite avec sa fiabilité : plancher si les annonces chères manquent, plafond d'une belle configuration."""
     median, count = market["median"], market["count"]
     lot = " pour le lot" if (market.get("quantity") or 1) > 1 else ""
+    if market.get("high"):
+        return f"annonces semblables {market['low']:.0f}-{market['high']:.0f} €{lot} ({count} annonces)"
     if market.get("truncated"):
         return f"cote d'au moins {median:.0f} €{lot} en état de marche ({count} annonces, les plus chères manquent)"
     more = f", jusqu'à {median * (1 + market['bonus']):.0f} € pour cette configuration" if market.get("bonus") else ""
@@ -192,22 +195,28 @@ def sanitize_analysis(raw: dict[str, Any]) -> dict[str, Any]:
 DOUBT = 0.6         # estimation de l'IA sous 60 % du repère : elle a sans doute reconnu une pièce ou un accessoire
 QUOTE_FLOOR = 0.8   # une cote solide borne aussi l'estimation vers le bas : pas moins de 80 % de la médiane
 SOLID_QUOTE = 8     # nombre d'annonces à partir duquel la cote est jugée solide
+SIMILAR_BOUNDS = (0.6, 1.25)  # annonces semblables, modèles mélangés : bornes larges autour de leur fourchette
 
 
 def typical_value(ai_value: float, ad: Ad, config: dict[str, Any] | None = None) -> tuple[float, str]:
     """(prix de revente typique, source) : l'estimation de l'IA, ramenée dans ce que disent les vrais prix.
 
     Cote connue : jamais au-dessus (un peu plus pour une configuration haut de gamme), ni très au-dessous quand elle
-    repose sur beaucoup d'annonces. Cote tronquée (les annonces chères n'ont pas été vues) : simple plancher.
+    repose sur beaucoup d'annonces ou qu'un prix de référence la complète. Cote tronquée (les annonces chères n'ont pas
+    été vues) : simple plancher. Modèle inconnu mais annonces semblables : bornes larges, contre les valeurs folles.
     Sinon, repère de prix (reference.py), dans les deux sens : le même Steam Deck était estimé 300 € puis 420 €.
     Vers le haut, seulement si l'IA parlait déjà de l'appareil entier (≥ 60 % du plancher) : une estimation très basse
     signale une pièce ou un accessoire non reconnu (« Tige Dyson V15 » à 30 € ne vaudra jamais le prix d'un V15).
     """
     market = ad.market or {}
     median = float(market.get("median") or 0)
-    if median and not market.get("truncated"):
+    if market.get("high"):
+        low, high = SIMILAR_BOUNDS[0] * float(market["low"]), SIMILAR_BOUNDS[1] * float(market["high"])
+        source = "semblables"
+    elif median and not market.get("truncated"):
         high = median * (1 + float(market.get("bonus") or 0))
-        low = QUOTE_FLOOR * median if int(market.get("count") or 0) >= SOLID_QUOTE else 0.0
+        solid = market.get("completed") or int(market.get("count") or 0) >= SOLID_QUOTE
+        low = QUOTE_FLOOR * median if solid else 0.0
         source = "cote"
     else:
         ref = reference_price(ad.title, config)

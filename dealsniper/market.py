@@ -10,6 +10,13 @@ Piège : les recherches ont un prix max. Avec « thinkpad ≤ 130 € », on ne 
 plafond de la recherche qui l'a trouvé ; quand la médiane colle au plafond, la cote est dite « tronquée » :
 elle ne vaut plus que comme plancher et n'écarte aucune annonce.
 
+Peu d'annonces vues (moins de 20) : la cote est complétée par le prix de référence du modèle (reference.py), d'autant
+plus qu'il y a peu d'annonces ; cinq annonces seules donnent une médiane fausse de 15 % une fois sur trois.
+
+Modèle inconnu (« Liseuse Kindle Paperwhite », « Skis Rossignol 160 ») : l'annonce est comparée aux autres annonces de
+la même recherche. Ce sont des objets semblables, pas un même modèle : la fourchette guide l'IA et borne largement son
+estimation, sans jamais écarter une annonce.
+
 Utilisations : écarter avant l'IA une annonce dont la marge est impossible, et donner à la notation
 une revente estimée fondée sur de vrais prix plutôt que sur l'intuition du modèle.
 """
@@ -25,21 +32,13 @@ from dataclasses import dataclass, replace
 from functools import lru_cache
 from typing import Any
 
-from .catalog import known_model, quantity, spec_bonus
+from .catalog import known_model, quantity, search_targets, spec_bonus
 from .costs import cost_of, net_margin, price_ratio
 from .costs import max_buy as highest_buy
-from .filters import desirable_brand
+from .filters import asked_for, desirable_brand, wanted_search
 from .models import Ad
 from .reference import reference_price
-from .utils.products import (
-    ACCESSORY_FIRST,
-    NOT_THE_DEVICE,
-    game_or_accessory,
-    matches_all,
-    matches_query,
-    part_or_accessory,
-    query_alternatives,
-)
+from .utils.products import NOT_THE_DEVICE, accessory_kind, matches_query, query_alternatives, query_words
 from .utils.text import affirmed_keyword, first_keyword, normalize
 
 log = logging.getLogger(__name__)
@@ -48,7 +47,11 @@ MIN_SAMPLES = 5          # en dessous, la médiane n'est pas fiable
 LOCAL_DAYS = 60          # fenêtre des observations locales
 SAMPLE_MAX_AGE_DAYS = 7  # durée de vie d'un échantillon eBay
 TRUNCATED_RATIO = 0.65   # médiane au-dessus de 65 % du prix max recherché : les plus chères manquent, cote tronquée
-INDEX_VERSION = 1        # à augmenter quand les règles de reconnaissance changent : les prix vus sont réindexés
+ENOUGH_ADS = 20          # à partir de là, la cote se passe du prix de référence
+SIMILAR = "~"            # début de clé d'une gamme ou d'une recherche : annonces semblables, modèles mélangés
+SIMILAR_MIN = 8          # annonces semblables nécessaires…
+SIMILAR_SPREAD = 2.5     # … et écart maximum entre leurs quartiles : au-delà, elles n'ont rien de semblable
+INDEX_VERSION = 2        # à augmenter quand les règles de reconnaissance changent : les prix vus sont réindexés
 
 # Mots-clés de catégorie trop vagues pour identifier un modèle (« pc portable 15 » ne veut rien dire).
 GENERIC = {"pc portable", "ordinateur portable", "laptop", "mini pc", "mini-pc", "tv", "ecran", "moniteur",
@@ -60,10 +63,24 @@ STOPWORDS = {"de", "du", "des", "la", "le", "les", "et", "avec", "sans", "pour",
              "hs", "panne", "neuf", "occasion", "tres", "bon", "etat", "lot", "noir", "blanc", "gris", "rouge",
              "bleu", "vends", "vend", "vendu", "recherche", "pc", "portable", "ordinateur", "batterie", "chargeur"}
 # Annonce en panne, incomplète ou à réparer : son prix ne dit rien de la valeur d'un appareil qui marche.
-BROKEN = ("hs", "h.s", "panne", "en panne", "pour pieces", "pieces detachees", "a reparer", "reparer",
-          "ne s'allume", "ne demarre", "ne fonctionne", "ne marche", "casse", "cassee", "defectueux",
-          "defectueuse", "bloque", "bloquee", "sans ssd", "sans disque", "sans ecran", "sans carte mere",
-          "ecran fissure", "dalle cassee", "oxyde", "probleme", "bug", "pour bricoleur", "ecran noir")
+BROKEN = ("hs", "h.s", "hors service", "panne", "en panne", "pour piece", "pour pieces", "pr pieces",
+          "pieces detachees", "a reparer", "reparer", "ne s'allume", "ne demarre", "ne fonctionne", "ne marche",
+          "ne charge", "ne tient", "ne lit", "ne detecte", "ne reconnait", "ne repond", "s'allume pas", "s'allume plus",
+          "demarre pas", "demarre plus", "fonctionne pas", "fonctionne plus", "marche pas", "marche plus",
+          "charge pas", "charge plus", "tient plus", "s'eteint", "non fonctionnel", "non fonctionnelle",
+          "pas fonctionnel", "pas fonctionnelle", "pas entierement fonctionnel", "pas entierement fonctionnelle",
+          "partiellement fonctionnel", "partiellement fonctionnelle",
+          "plus d'image", "pas d'image", "plus de son", "pas de son", "non teste", "pas teste", "a changer",
+          "a remplacer", "casse", "cassee", "brise", "brisee", "fissure", "fissuree", "fele", "felee", "gonflee",
+          "drift", "drifte", "defectueux", "defectueuse", "bloque", "bloquee", "sans ssd", "sans disque", "sans ecran",
+          "sans ram", "sans memoire", "sans carte mere", "sans processeur", "sans joy-con", "sans joycon",
+          "sans manette", "incomplet", "oxyde", "probleme", "bug",
+          "pour bricoleur", "ecran noir", "trait vertical", "traits verticaux", "ligne verticale", "lignes verticales",
+          "trait sur l'ecran", "lignes sur l'ecran", "pixels morts", "bande noire", "vendu en l'etat",
+          "vendue en l'etat")
+# « Sans batterie » : un ordinateur ou un aspirateur incomplet, mais l'état normal d'un outil vendu nu.
+_BARE_TOOL = re.compile(r"\b(?:makita|dewalt|milwaukee|bosch|ryobi|hikoki|metabo|festool|einhell|perceuse|visseuse|"
+                        r"meuleuse|perforateur|scie|ponceuse|machine nue|outil)\b")
 
 
 def category_brands(config: dict[str, Any]) -> list[str]:
@@ -86,10 +103,21 @@ def model_key(title: str, brands: list[str]) -> str | None:
     return known_model(title) or _brand_and_number(title, brands)
 
 
-def device_key(title: str, brands: list[str]) -> str | None:
-    """Modèle de l'appareil VENDU ; None pour un jeu, une pièce ou un accessoire qui le cite : « Ventilateur ThinkPad
-    T480 » n'a pas la cote d'un T480."""
-    return None if game_or_accessory(title) or part_or_accessory(title) else model_key(title, brands)
+def quote_key(title: str, config: dict[str, Any], brands: list[str] | None = None) -> str | None:
+    """À quoi comparer le prix de cette annonce : son modèle (« thinkpad t480 »), sinon sa recherche ou sa gamme
+    (« ~kindle paperwhite », « ~lenovo ideapad ») : des annonces semblables, pas un même modèle. None pour un jeu, une
+    pièce ou un accessoire que vous ne cherchez pas : « Ventilateur ThinkPad T480 » n'a pas la cote d'un T480."""
+    kind, family = accessory_kind(title), None
+    if not kind:
+        if model := known_model(title):
+            return model
+        family = _brand_and_number(title, category_brands(config) if brands is None else brands)
+        if family and any(c.isdigit() for c in family):
+            return family
+    search = wanted_search(title, config)
+    if search and (not kind or asked_for(title, config)):
+        return SIMILAR + " ".join(query_words(str(search["query"])))
+    return SIMILAR + family if family else None
 
 
 def _brand_and_number(title: str, brands: list[str]) -> str | None:
@@ -140,16 +168,15 @@ def fingerprint(ad: Ad, brands: list[str]) -> str | None:
 
 def is_working(text: str) -> bool:
     """Vrai si rien n'indique une panne ou un appareil incomplet (« aucun problème » n'en est pas une)."""
-    return affirmed_keyword(normalize(text), BROKEN) is None
+    flat = normalize(text)
+    if affirmed_keyword(flat, BROKEN):
+        return False
+    return "sans batterie" not in flat or _BARE_TOOL.search(flat) is not None
 
 
 def is_the_device(title: str) -> bool:
-    """Faux pour un accessoire ou une pièce vendus seuls (leur prix fausserait la cote)."""
-    text = normalize(title)
-    first_words = re.findall(r"[a-z]+", text)[:2]
-    if ACCESSORY_FIRST.intersection(first_words) or game_or_accessory(title) or part_or_accessory(title):
-        return False  # « Zelda … Switch » : un jeu
-    return first_keyword(text, list(NOT_THE_DEVICE)) is None
+    """Faux pour un jeu, un accessoire ou une pièce vendus seuls (leur prix fausserait la cote)."""
+    return accessory_kind(title) is None and first_keyword(normalize(title), list(NOT_THE_DEVICE)) is None
 
 
 def central_median(prices: list[float]) -> float | None:
@@ -168,6 +195,17 @@ def central_median(prices: list[float]) -> float | None:
     return round(median, 0)
 
 
+def common_range(prices: list[float]) -> tuple[float, float] | None:
+    """Fourchette courante d'annonces semblables : la moitié d'entre elles s'y trouve. None s'il y en a trop peu, ou si
+    elles sont trop différentes pour se comparer (« ski » : de la paire de bâtons aux skis neufs)."""
+    middle = central_median(prices)
+    kept = [p for p in prices if middle and p >= middle / 3]
+    if len(kept) < SIMILAR_MIN:
+        return None
+    low, _, high = statistics.quantiles(kept, n=4)
+    return (round(low), round(high)) if high <= SIMILAR_SPREAD * low else None
+
+
 @dataclass
 class Quote:
     model: str
@@ -177,6 +215,9 @@ class Quote:
     truncated: bool = False  # médiane collée au prix max des recherches : la vraie cote est PLUS HAUTE
     quantity: int = 1        # lot : `median` vaut pour tout le lot
     bonus: float = 0.0       # configuration haut de gamme ou neuf : peut dépasser la médiane d'autant (0,2 = +20 %)
+    completed: bool = False  # peu d'annonces : médiane complétée par le prix de référence du modèle
+    low: float = 0.0         # annonces semblables (modèle inconnu) : fourchette courante de leurs prix, sinon 0
+    high: float = 0.0
 
     @property
     def ceiling(self) -> float:
@@ -191,6 +232,10 @@ class Quote:
             data["quantity"] = self.quantity
         if self.bonus:
             data["bonus"] = self.bonus
+        if self.completed:
+            data["completed"] = True
+        if self.high:
+            data.update(low=self.low, high=self.high)
         return data
 
 
@@ -198,7 +243,13 @@ PriceRow = tuple[float, float | None]  # (prix, plafond de la recherche : 0 = au
 
 
 def quote_from_rows(rows: list[PriceRow]) -> tuple[float, int, bool] | None:
-    """(médiane, nombre d'annonces, tronquée) à partir de prix trouvés sous des plafonds différents.
+    """(médiane, nombre d'annonces, tronquée) à partir de prix trouvés sous des plafonds différents."""
+    found = _best_view(rows)
+    return (found[0], len(found[1]), found[2]) if found else None
+
+
+def _best_view(rows: list[PriceRow]) -> tuple[float, list[float], bool] | None:
+    """(médiane, prix retenus, tronquée).
 
     Les recherches sans plafond, puis les plus larges, donnent la vue la plus juste. On élargit l'échantillon aux
     recherches plus serrées tant que leur plafond ne déforme pas la médiane ; sinon on garde la vue la plus large.
@@ -208,8 +259,8 @@ def quote_from_rows(rows: list[PriceRow]) -> tuple[float, int, bool] | None:
     squeezed = len(unknown) >= 8 and max(unknown) <= 1.25 * statistics.median(unknown)
     levels = sorted({(cap or float("inf")) if cap is not None else (max(unknown) if squeezed else float("inf"))
                      for _, cap in rows}, reverse=True)
-    widest: tuple[float, int, bool] | None = None
-    best: tuple[float, int, bool] | None = None
+    widest: tuple[float, list[float], bool] | None = None
+    best: tuple[float, list[float], bool] | None = None
     for level in levels:
         prices = [price for price, cap in rows
                   if (float("inf") if cap == 0 or (cap is None and not squeezed) else
@@ -218,9 +269,9 @@ def quote_from_rows(rows: list[PriceRow]) -> tuple[float, int, bool] | None:
         if median is None:
             continue
         truncated = median > TRUNCATED_RATIO * level
-        widest = widest or (median, len(prices), truncated)
+        widest = widest or (median, prices, truncated)
         if not truncated:
-            best = (median, len(prices), False)
+            best = (median, prices, False)
     return best or widest
 
 
@@ -242,20 +293,20 @@ class SearchCaps:
 
     def __init__(self, config: dict[str, Any]):
         common = config.get("searches") or []
-        self.sites: dict[str, list[tuple[list[list[str]], float | None]]] = {}
+        self.sites: dict[str, list[tuple[str, float | None]]] = {}
         for name, site in (config.get("sites") or {}).items():
             site = site or {}
             searches = [*(common if site.get("common_searches", True) else []), *(site.get("searches") or [])]
-            self.sites[name] = [(query_alternatives(str(s.get("query") or "")),
-                                 float(s["max_price"]) if s.get("max_price") else None) for s in searches]
+            self.sites[name] = [(str(s.get("query") or ""), float(s["max_price"]) if s.get("max_price") else None)
+                                for s in searches]
 
     def cap(self, site: str, title: str) -> float | None:
         """Plafond de la recherche la plus large qui a pu trouver ce titre ; 0 = sans plafond, None = inconnu."""
         searches = self.sites.get(site)
         if not searches:
             return None
-        prices = ([p for words, p in searches if any(matches_all(title, w) for w in words)]
-                  or [p for words, p in searches if any(matches_query(title, w) for w in words)]
+        prices = ([p for query, p in searches if search_targets(query, title)]
+                  or [p for query, p in searches if any(matches_query(title, w) for w in query_alternatives(query))]
                   or [p for _, p in searches])
         return 0.0 if any(p is None for p in prices) else max(p for p in prices if p is not None)
 
@@ -279,7 +330,7 @@ def free_estimate(ad: Ad, quote: Quote, haircut: float = 0.9, config: dict[str, 
     resale = float(round(quote.median * haircut))
     cost = None if ad.price_mode == "enchere" else cost_of(ad, config)
     limit = highest_buy(quote.median)
-    brand = bool(desirable_brand(ad))
+    brand = bool(desirable_brand(ad))  # annonces semblables (`high`) : estimation approximative, « à vérifier »
     broken = not is_working(f"{ad.title} {ad.description[:200]}")
     return {
         "type_affaire": "reparation" if broken else "revente_directe",
@@ -287,7 +338,8 @@ def free_estimate(ad: Ad, quote: Quote, haircut: float = 0.9, config: dict[str, 
         "panne_probable": "" if broken else "aucune",
         "valeur_revente_estimee": resale, "valeur_revente_ia": None,
         "marge_nette_estimee": float(round(net_margin(resale, cost.total))) if cost else None,
-        "cout_piece_estime": 0.0, "valeur_typique": quote.median, "achat_max": limit, "source_revente": "cote",
+        "cout_piece_estime": 0.0, "valeur_typique": quote.median, "achat_max": limit,
+        "source_revente": "semblables" if quote.high else "cote",
         "cout_reel": cost.total if cost else None, "sans_ia": True, "realiste": True,
         "marque_recherchee": brand,
     }
@@ -311,14 +363,14 @@ class Market:
         self._since = time.monotonic()
 
     def key(self, ad: Ad) -> str | None:
-        return device_key(ad.title, self.brands)
+        return quote_key(ad.title, self.config, self.brands)
 
     def observation(self, ad: Ad) -> tuple[str, str, float, int, str, float | None] | None:
         """Ce que l'annonce apprend sur la cote : (uid, modèle, prix, en état de marche, site, plafond), ou None."""
         key = self.key(ad)
         if not key or ad.price is None or ad.price < max(self.min_price, 5) or ad.price_mode == "enchere":
             return None
-        if not is_the_device(ad.title) or quantity(ad.title) != 1:
+        if first_keyword(normalize(ad.title), list(NOT_THE_DEVICE)) or quantity(ad.title) != 1:
             return None
         # Prix hors port : c'est lui que touche le vendeur, donc vous à la revente.
         return (ad.uid, key, ad.price, int(is_working(f"{ad.title} {ad.description[:300]}")), ad.source,
@@ -357,15 +409,26 @@ class Market:
         unit = self._cache[key]
         if unit is None:
             return None
-        low, _ = reference_price(ad.title, self.config) or (0, 0)
+        if key.startswith(SIMILAR):
+            return replace(unit, median=unit.median * count, low=unit.low * count, high=unit.high * count,
+                           quantity=count)
+        median, completed = unit.median, False
+        low, high = reference_price(ad.title, self.config) or (0, 0)
         # Peu d'annonces, très au-dessous du repère de prix : échantillon douteux, même prudence qu'une cote tronquée.
         doubtful = unit.count < 10 and unit.median < 0.7 * low
-        return replace(unit, median=unit.median * count, quantity=count, truncated=unit.truncated or doubtful,
-                       bonus=spec_bonus(f"{ad.title} {ad.description[:300]}", key))
+        if high and unit.count < ENOUGH_ADS and not (unit.truncated or doubtful):
+            share = unit.count / ENOUGH_ADS
+            median, completed = float(round(share * unit.median + (1 - share) * (low + high) / 2)), True
+        return replace(unit, median=median * count, quantity=count, truncated=unit.truncated or doubtful,
+                       completed=completed, bonus=spec_bonus(f"{ad.title} {ad.description[:300]}", key))
 
     async def _quote(self, key: str) -> Quote | None:
-        found = quote_from_rows(await self.db.price_rows(key, LOCAL_DAYS))
-        local = Quote(key, found[0], found[1], "annonces", found[2]) if found else None
+        found = _best_view(await self.db.price_rows(key, LOCAL_DAYS))
+        if key.startswith(SIMILAR):
+            usual = common_range(found[1]) if found and not found[2] else None
+            return Quote(key, found[0], len(found[1]), "annonces", low=usual[0], high=usual[1]) \
+                if found and usual else None
+        local = Quote(key, found[0], len(found[1]), "annonces", found[2]) if found else None
         if local and not local.truncated:
             return local
         samples = await self.db.market_sample(key, SAMPLE_MAX_AGE_DAYS)

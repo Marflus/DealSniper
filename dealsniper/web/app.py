@@ -29,12 +29,12 @@ from ruamel.yaml.comments import CommentedMap, CommentedSeq
 from ruamel.yaml.scalarstring import DoubleQuotedScalarString
 
 from .. import progress, purchases
-from ..catalog import known_model
+from ..catalog import known_model, quantity
 from ..config import DEFAULT_SAVED_SEARCHES, DESIRABLE_BRANDS, config_file, data_dir, env, load_config
 from ..costs import cost_of, offer_for
 from ..db import Database
 from ..geo import Geo
-from ..market import category_brands, device_key, monthly_quotes
+from ..market import monthly_quotes, quote_key
 from ..ranking import mark_copies, rank_item
 from ..utils.products import matches_query, query_words
 from ..utils.text import normalize
@@ -481,8 +481,12 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
         return {**record, "ad": {**ad, "cost": cost.as_dict() if cost else None},
                 "rank": rank_item({**ad, "market_deep": record.get("result")}, config)}
 
-    def brands() -> list[str]:
-        return category_brands(current_config())
+    def price_key(ad: dict[str, Any]) -> str | None:
+        """Clé sous laquelle les prix comparables à cette annonce sont enregistrés ; None pour un lot."""
+        title = str(ad.get("title") or "")
+        if quantity(title) != 1:
+            return None
+        return (ad.get("market") or {}).get("model") or quote_key(title, current_config())
 
     @app.get("/")
     def index():
@@ -548,7 +552,7 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
         """Cote du modèle de l'annonce dans le temps, à partir des prix déjà observés (sans IA)."""
         with database() as db:
             ad = db.ad_data(uid)
-            model = device_key(ad.get("title") or "", brands()) if ad else None
+            model = price_key(ad) if ad else None
             history, floor = monthly_quotes(db.price_history(model) if model else [])
         return jsonify(model=model, history=history, floor=floor)
 
@@ -724,7 +728,7 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
                 _realistic(items)
                 analysis = items[0].get("analysis") or {}
                 values.update(uid=body["uid"], title=ad.get("title"), url=ad.get("url"), source=ad.get("source"),
-                              category=ad.get("category"), model=device_key(ad.get("title") or "", brands()),
+                              category=ad.get("category"), model=price_key(ad),
                               estimated_resale=analysis.get("valeur_revente_estimee"))
                 if values["buy_price"] is None:
                     values["buy_price"] = (items[0].get("cost") or {}).get("total")  # port et frais compris

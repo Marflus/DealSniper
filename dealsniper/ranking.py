@@ -338,9 +338,16 @@ def _trust(analysis: Mapping[str, Any], market: Mapping[str, Any], deep: Mapping
             checks.append("peu de prix réels trouvés")
         else:
             add(7, "prix vérifiés sur le web")
+    elif market.get("high"):  # modèle inconnu, comparé aux annonces de la même recherche
+        add(2, f"comparée à {count} annonces semblables")
+        if analysis.get("sans_ia"):
+            checks.append("valeur approximative")
     elif count >= SOLID and not market.get("truncated"):
         points += 4
         add(5, f"cote fiable ({count} annonces)")
+    elif market.get("completed"):
+        points += 3
+        add(3, "cote et prix de référence")
     elif market or reference:
         points += 1
     else:

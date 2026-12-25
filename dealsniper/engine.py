@@ -87,8 +87,8 @@ class Engine:
             return None
         ad.market = quote.as_dict()
         cost = cost_of(ad, self.config)
-        # Cote tronquée : la vraie valeur est plus haute, elle ne prouve donc pas que la marge est impossible.
-        if ad.price_mode == "enchere" or cost is None or quote.truncated:
+        # Cote tronquée (la vraie valeur est plus haute) ou annonces seulement semblables : pas une preuve.
+        if ad.price_mode == "enchere" or cost is None or quote.truncated or quote.high:
             return None
         analyzer_cfg = self.config["analyzer"]
         best = net_margin(quote.ceiling * float(analyzer_cfg["resale_haircut"]), cost.total)

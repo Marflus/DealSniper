@@ -86,8 +86,11 @@ def _describe(ad: Ad, config: dict[str, Any] | None = None) -> str:
     if analysis.get("panne_probable") and analysis["panne_probable"].lower() != "aucune":
         parts.append(f"Panne : {analysis['panne_probable']}")
     if ad.market:
-        least = "au moins " if ad.market.get("truncated") else ""
-        parts.append(f"Cote interne (indicative) : {least}{ad.market['median']:.0f} €")
+        if ad.market.get("high"):
+            parts.append(f"Annonces semblables (indicatif) : {ad.market['low']:.0f}-{ad.market['high']:.0f} €")
+        else:
+            least = "au moins " if ad.market.get("truncated") else ""
+            parts.append(f"Cote interne (indicative) : {least}{ad.market['median']:.0f} €")
     if ad.description:
         parts.append(f"Description : {ad.description[:400]}")
     return "\n".join(parts)

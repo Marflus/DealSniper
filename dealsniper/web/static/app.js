@@ -523,8 +523,18 @@ function siteLine(ad) {
   return `<div class="site-line">${siteLogo(ad.source, 14)} <span>${esc(siteName(ad.source))}</span>${pro}<span>· ${parts.join(" · ")}</span></div>`;
 }
 
+// Cote du modèle ou, s'il est inconnu, fourchette des annonces de la même recherche : [intitulé, valeur].
+function quoteCells(m) {
+  if (!m) return ["Cote du marché", ""];
+  const seen = `${m.count} ${m.source === "ebay" ? "occasions eBay" : "annonces"}`;
+  if (m.high) return ["Annonces semblables", `${euros(m.low)} à ${euros(m.high)} <span class="muted">(${seen} de la même recherche)</span>`];
+  const note = m.truncated ? ", sous-estimée : vos recherches ont un prix max" : m.completed ? " et prix de référence" : "";
+  return ["Cote du marché", `${euros(m.median)} <span class="muted">(${seen}${note})</span>`];
+}
+
 const RESALE_SOURCE = { cote: ["cote", "D'après la cote réelle du modèle (prix des annonces en état de marche)"],
   "repère": ["repère", "Prix de référence du modèle, raboté de 10 % par prudence"],
+  semblables: ["semblables", "Ramenée dans les prix des annonces de la même recherche, rabotée de 10 %"],
   "analyse approfondie": ["vérifiée", "Prix réels vérifiés par l'analyse approfondie"] };
 
 // Achat (port et frais compris), revente, marge.
@@ -649,7 +659,7 @@ function showDetails(uid) {
         <div class="d-tiles">
           ${tile("Achat", buy.total, "", ad.price_mode === "enchere" ? "enchère en cours" : buy.detail || "prix affiché")}
           ${tile("Achat max", ad.rank?.offer ? euros(ad.rank.offer) : "—", "", ad.rank?.offer !== ad.rank?.limit && ad.rank?.offer ? `au vendeur, soit ${euros(ad.rank.limit)} en tout` : "prix à ne pas dépasser")}
-          ${tile("Revente", a.valeur_revente_estimee != null ? euros(a.valeur_revente_estimee) : "—", "", a.source_revente === "cote" ? "d'après la cote" : a.source_revente === "analyse approfondie" ? "analyse approfondie" : a.source_revente === "repère" ? "prix de référence −10 %" : "prudence −10 %")}
+          ${tile("Revente", a.valeur_revente_estimee != null ? euros(a.valeur_revente_estimee) : "—", "", a.source_revente === "cote" ? "d'après la cote" : a.source_revente === "analyse approfondie" ? "analyse approfondie" : a.source_revente === "repère" ? "prix de référence −10 %" : a.source_revente === "semblables" ? "annonces semblables" : "prudence −10 %")}
           ${tile("Marge nette", signed(margin), margin == null ? "" : margin >= 0 ? "pos" : "neg")}
         </div>
         ${notesBlock(ad)}
@@ -667,7 +677,7 @@ function showDetails(uid) {
           ${card("Estimation", `
             ${row("Panne probable", esc(faultText(a)))}
             ${row("Pièce estimée", a.cout_piece_estime ? euros(a.cout_piece_estime) : "")}
-            ${row("Cote du marché", ad.market ? `${euros(ad.market.median)} <span class="muted">(${ad.market.count} ${ad.market.source === "ebay" ? "occasions eBay" : "annonces"}${ad.market.truncated ? ", sous-estimée : vos recherches ont un prix max" : ""})</span>` : "")}
+            ${row(...quoteCells(ad.market))}
             ${row("Avis brut de l'IA", a.valeur_revente_ia != null ? euros(a.valeur_revente_ia) : "")}
             ${ad.price_drop ? row("Baisse de prix", `${euros(ad.price_drop.from)} → ${euros(ad.price_drop.to)}`) : ""}
             ${row("Signaux", esc((ad.signals || []).join(", ")))}`)}
@@ -869,11 +879,12 @@ function salesChart(d) {
   });
 }
 
-function historyChart({ history, floor }) {
+function historyChart({ history, floor, model }) {
+  const what = (model || "").startsWith("~") ? "Prix des annonces semblables" : "Cote du modèle";
   return pointsChart(history, {
-    caption: floor ? "Cote du modèle par mois, au moins : vos recherches ont un prix max"
-      : "Cote du modèle par mois (prix médian des annonces vues)",
-    line: true, aria: "Évolution de la cote du modèle par mois",
+    caption: floor ? `${what} par mois, au moins : vos recherches ont un prix max`
+      : `${what} par mois (prix médian des annonces vues)`,
+    line: true, aria: `${what}, évolution par mois`,
   });
 }
 
@@ -897,7 +908,7 @@ async function deepMarket(uid) {
 function repairLinks(ad) {
   const a = ad.analysis || {};
   if (a.type_affaire === "revente_directe") return "";
-  const model = (ad.market && ad.market.model) || ad.title.split(/[-–|,(]/)[0].trim().split(/\s+/).slice(0, 4).join(" ");
+  const model = (ad.market && !ad.market.high && ad.market.model) || ad.title.split(/[-–|,(]/)[0].trim().split(/\s+/).slice(0, 4).join(" ");
   const fault = String(a.panne_probable || "").toLowerCase();
   const part = ["batterie", "écran", "ecran", "clavier", "ssd", "chargeur", "ventilateur", "charnière", "nappe", "alimentation",
     "carte", "port", "moteur", "dalle"].find((w) => fault.includes(w)) || "";
