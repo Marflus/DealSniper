@@ -125,15 +125,19 @@ notifications :
 | Verdict | Quand |
 |---|---|
 | **À acheter** | au prix affiché, la marge visée est là et rien d'inquiétant |
-| **À vérifier** | bon prix, mais un point est à contrôler d'abord : panne inconnue, prix trop beau, enchère, vendeur mal noté… |
+| **À vérifier** | bon prix, mais un point est à contrôler d'abord : panne inconnue, prix trop beau, contrefaçon possible, valeur à confirmer, enchère, vendeur mal noté… |
 | **À négocier** | jusqu'à 25 % trop cher : le prix à proposer est donné |
 | **À passer** | trop cher même en négociant |
 
 - La **marge visée** est de 30 % de la revente, au moins 10 €. Tout est compté : port, frais du site (Vinted : 5 % +
   0,70 €), pièce, et 10 % de frais à la revente.
-- L'**indice** tient compte du prix, du bénéfice en euros, de la demande, de la réparation, de la fiabilité de
-  l'estimation, des risques, de la fraîcheur, de la distance et de vos goûts (favoris, achats, masquées). Les raisons
-  sont écrites sur la carte (**+** et **−**).
+- L'**indice** suit le **bénéfice espéré** : ce que l'annonce rapporterait en moyenne, en restant prudent. Une valeur
+  devinée par l'IA seule compte moins qu'une vraie cote ; une réparation peut rater ; un prix trop beau cache souvent
+  une arnaque, une copie ou autre chose que l'appareil ; aller chercher l'objet à 60 km coûte du temps et du carburant.
+  S'y ajoutent la demande, la fraîcheur, les baisses de prix et vos goûts. Les raisons sont écrites sur la carte
+  (**+** et **−**).
+- Vos **goûts** sont appris de vos favoris, achats et masquées (8 points au plus) ; l'onglet Bilan montre ce qui a été
+  retenu. Une annonce masquée parce qu'elle est trop chère ne compte pas.
 - Une annonce publiée plusieurs fois à l'identique n'a qu'une carte ; la fiche donne les liens des autres.
 
 **Tri rapide** (bouton bleu) : une annonce à la fois, de la meilleure à la moins bonne. Une annonce triée ne revient
@@ -288,6 +292,8 @@ DealSniper/
 │   ├── analyzer.py             notation par Claude (lots, schéma JSON, coût, garde-fous)
 │   ├── costs.py                la règle d'argent : coût réel, marge visée, achat max, prix à proposer
 │   ├── ranking.py              classement : indice sur 100, verdict, raisons, annonces identiques
+│   ├── prospect.py             bénéfice espéré : estimation prudente, réparation ratée, arnaque, trajet
+│   ├── tastes.py               goûts appris des favoris, achats et masquées
 │   ├── catalog.py              modèle reconnu dans le titre, lots, configurations
 │   ├── market.py               cote du marché : prix réels des annonces vues, doublons
 │   ├── reference.py            prix de référence de l'électronique surveillée

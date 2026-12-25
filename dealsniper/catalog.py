@@ -97,6 +97,9 @@ def _mac_mini(m: Match, text: str) -> str | None:
     return f"mac mini {chip.group(0)}" if chip else None
 
 
+_IPAD_YEARS = {"2017": "5", "2018": "6", "2019": "7", "2020": "8", "2021": "9", "2022": "10"}  # iPad simple
+
+
 def _ipad(m: Match, text: str) -> str | None:
     family, tail = m.group(1), text[m.end():m.end() + 40]
     name = f"ipad {family}" if family else "ipad"
@@ -108,6 +111,8 @@ def _ipad(m: Match, text: str) -> str | None:
     year = re.search(r"\b(20[12]\d)\b", tail)
     detail = f"m{chip.group(1)}" if chip else number.group(1) if number and int(number.group(1)) <= 11 else \
         year.group(1) if year else ""
+    if not family:
+        detail = _IPAD_YEARS.get(detail, detail)
     if not detail and not size:
         return None
     return " ".join(p for p in (name, size.group(1).replace(",", ".") if size else "", detail) if p)
@@ -286,6 +291,7 @@ RULES: list[Rule] = [
     _rule(r"air ?pods(?: (pro|max))?", _airpods),
     _rule(r"(?:apple )?watch (?:series? ?)?(se|ultra|\d{1,2})(?: (2))?(?= |$)", _fixed("apple watch {1} {2}")),
     # --- Microsoft
+    _rule(r"surface pro 2017", _fixed("surface pro 5")),
     _rule(r"surface (pro|laptop|go|book) (x|\d{1,2})(\+| plus)?", _surface),
     # --- consoles
     _rule(r"steam ?deck", _steam_deck),
@@ -301,7 +307,9 @@ RULES: list[Rule] = [
     _rule(r"(rtx|gtx) ?(\d{3,4})( ?(?:ti super|ti|super))?", _gpu),
     _rule(r"(rx) ?(4[678]0|5[5-9]0|5[567]00|6[4-9][05]0|7[6-9][05]0|90[67]0)( ?(?:xtx|xt|gre))?", _gpu),
     # --- téléphones Android
-    _rule(r"galaxy ((?:s|a|m|note|tab s|tab a|z flip|z fold) ?\d{1,3})((?: ?(?:ultra|plus|\+|fe)){0,2})", _galaxy),
+    # « Samsung S23 » sans « galaxy », mais pas « SSD Samsung M2 »
+    _rule(r"(?:galaxy|samsung(?= (?:s[12]\d|a[0-7]\d|note|z flip|z fold|tab)(?![a-z]))) "
+          r"((?:s|a|m|note|tab s|tab a|z flip|z fold) ?\d{1,3})((?: ?(?:ultra|plus|\+|fe|lite)){0,2})", _galaxy),
     _rule(r"pixel (\d{1,2}a?)((?: (?:pro|xl|fold)){0,2})", _fixed("google pixel {1} {2}")),
     _rule(r"redmi (note \d{1,2}[a-z]?|\d{1,2}[a-z]?)((?: (?:pro|plus)){0,2})", _fixed("redmi {1} {2}")),
     _rule(r"oneplus (\d{1,2}[rt]?|nord(?: ?\d| ce ?\d?)?)( pro)?", _fixed("oneplus {1} {2}")),

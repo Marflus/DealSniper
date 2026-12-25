@@ -509,10 +509,13 @@ const noPhoto = '<span class="placeholder">Sans photo</span>';
 const photo = (url) => `<img src="${esc(url)}" alt="" loading="lazy" referrerpolicy="no-referrer"
   onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'placeholder',textContent:'Sans photo'}))">`;
 
+const indexTitle = (r) => `Indice d'intérêt ${r.index}/100`
+  + (r.expected == null ? "" : ` : bénéfice espéré de ${euros(r.expected)} en moyenne, risques compris`);
+
 function verdictBadge(ad) {
   const r = ad.rank;
   if (!r || ad.status === "rejected") return "";
-  return `<span class="v-badge v-${r.verdict}" title="Indice d'intérêt ${r.index}/100 : prix, bénéfice, facilité de revente, risques"><b>${r.index}</b>${esc(r.label)}</span>`;
+  return `<span class="v-badge v-${r.verdict}" title="${esc(indexTitle(r))}"><b>${r.index}</b>${esc(r.label)}</span>`;
 }
 
 // Site, ville ou distance, remise, ancienneté.
@@ -610,7 +613,7 @@ function verdictBlock(r, withReasons = true, scam = false) {
   const list = (title, items, kind) => (items || []).length
     ? `<div><b>${title}</b><ul class="why">${items.map((x) => `<li class="${kind}">${esc(x)}</li>`).join("")}</ul></div>` : "";
   return `<div class="verdict ${scam ? "v-danger" : `v-${r.verdict}`}">
-      <span class="v-index" title="Indice d'intérêt, le même que pour le tri">${r.index}<small>/100</small></span>
+      <span class="v-index" title="${esc(indexTitle(r))}">${r.index}<small>/100</small></span>
       <div><b>${esc(r.headline)}</b><p>${esc(r.advice)}</p></div>
     </div>
     ${withReasons && (r.plus || []).length + (r.minus || []).length ? `<div class="why-two">${list("Points forts", r.plus, "plus")}${list("À surveiller", r.minus, "minus")}</div>` : ""}`;
@@ -675,6 +678,7 @@ function showDetails(uid) {
         ${ad.status === "rejected" ? `<p class="reason">Écartée par vos filtres : ${esc(ad.reason || "")}</p>` : verdictBlock(ad.rank)}
         <div class="d-cards">
           ${card("Estimation", `
+            ${row("Bénéfice espéré", ad.rank?.expected == null ? "" : `${signed(ad.rank.expected)} <small class="muted">en moyenne, risques compris</small>`)}
             ${row("Panne probable", esc(faultText(a)))}
             ${row("Pièce estimée", a.cout_piece_estime ? euros(a.cout_piece_estime) : "")}
             ${row(...quoteCells(ad.market))}
@@ -2134,8 +2138,10 @@ function timeAgo(iso) {
 
 // ---------- Bilan / tableau de bord ----------
 async function loadStats() {
-  let data;
-  try { data = await api(`/api/stats?days=${$("#st-days").value}`); } catch (e) { toast("❌ " + e.message); return; }
+  let data, tastes;
+  try {
+    [data, { tastes }] = await Promise.all([api(`/api/stats?days=${$("#st-days").value}`), api("/api/preferences")]);
+  } catch (e) { toast("❌ " + e.message); return; }
   const kpi = (label, value, cls = "") => `<div class="kpi ${cls}"><span>${label}</span><b>${value}</b></div>`;
   $("#st-kpis").innerHTML = kpi("Annonces notées", data.total)
     + kpi("Marge moyenne", data.avg_margin == null ? "—" : `${data.avg_margin >= 0 ? "+" : ""}${data.avg_margin} €`,
@@ -2152,6 +2158,13 @@ async function loadStats() {
          <td class="${c.avg_margin >= 0 ? "pos" : ""}">${c.avg_margin == null ? "—" : `${c.avg_margin} €`}</td>
          <td>${c.avg_score == null ? "—" : `${String(c.avg_score).replace(".", ",")}`}</td></tr>`).join("")}</tbody></table>`
     : '<p class="muted small">Aucune annonce notée sur la période.</p>';
+  const learned = tastes.filter((t) => Math.abs(t.points) >= 1);
+  const shown = learned.length > 12 ? [...learned.slice(0, 6), ...learned.slice(-6)] : learned;
+  $("#st-tastes").innerHTML = shown.length
+    ? `<table class="stat-table"><thead><tr><th>Genre</th><th>Gardées</th><th>Masquées</th><th>Points</th></tr></thead>
+       <tbody>${shown.map((t) => `<tr><td>${esc(t.name)}</td><td>${t.kept}</td><td>${t.hidden}</td>
+         <td class="${t.points > 0 ? "pos" : ""}">${t.points > 0 ? "+" : "−"}${String(Math.abs(t.points)).replace(".", ",")}</td></tr>`).join("")}</tbody></table>`
+    : '<p class="muted small">Rien encore : gardez ou masquez quelques annonces (le tri rapide va vite).</p>';
 }
 $("#st-days").addEventListener("change", loadStats);
 

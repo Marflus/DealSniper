@@ -67,8 +67,8 @@ def test_quote_from_seen_ads_then_from_ebay_sample(tmp_path):
         return t480, v10, again, calls
 
     t480, v10, again, calls = asyncio.run(scenario())
-    # 5 annonces seulement : un quart de leur médiane (220 €), trois quarts du prix de référence (220-280 €).
-    assert (t480.median, t480.count, t480.source, t480.completed) == (242, 5, "annonces", True)
+    # 5 annonces seulement : un quart de leur médiane (220 €), trois quarts du prix de référence (165-225 €).
+    assert (t480.median, t480.count, t480.source, t480.completed) == (201, 5, "annonces", True)
     assert (v10.median, v10.count, v10.source) == (159, 5, "ebay")  # 170 € vus, 130-180 € de référence
     assert again.median == 159 and calls == ["dyson v10"]  # échantillon demandé une seule fois
 
@@ -280,15 +280,15 @@ def test_a_product_range_is_not_a_model(tmp_path, config):
 
 
 def test_few_ads_are_completed_by_the_reference_price(tmp_path, config):
-    """Cinq annonces à 190 € ne font pas une cote de 190 € : le repère du T480 (220-280 €) pèse encore trois quarts."""
+    """Cinq annonces à 300 € ne font pas une cote de 300 € : le repère du T480 (165-225 €) pèse encore trois quarts."""
     search_config(config, "thinkpad t480")
-    few = [("ThinkPad T480", p) for p in (180, 185, 190, 195, 200)]
-    many = [("ThinkPad T480", p) for p in range(180, 201)]
+    few = [("ThinkPad T480", p) for p in (290, 295, 300, 305, 310)]
+    many = [("ThinkPad T480", p) for p in range(290, 311)]
     (quote,) = quotes(tmp_path, config, few, "ThinkPad T480 i5")
-    assert quote.median == 235 and quote.completed and quote.as_dict()["completed"]
+    assert quote.median == 221 and quote.completed and quote.as_dict()["completed"]
     (tmp_path / "2").mkdir()
     (quote,) = quotes(tmp_path / "2", config, many, "ThinkPad T480 i5")
-    assert quote.median == 190 and not quote.completed and "completed" not in quote.as_dict()
+    assert quote.median == 300 and not quote.completed and "completed" not in quote.as_dict()
 
 
 @pytest.mark.parametrize("text", [

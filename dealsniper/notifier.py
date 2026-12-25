@@ -35,8 +35,9 @@ def _eur(value: float | None) -> str:
     return f"{value:.0f} €" if float(value).is_integer() else f"{value:.2f} €".replace(".", ",")
 
 
-def _summary(ad: Ad) -> dict[str, str]:
-    """Les 5 informations d'une notification : titre, achat, revente (+ marge), panne, lien."""
+def _summary(ad: Ad, config: dict[str, Any] | None = None) -> dict[str, str]:
+    """Les 5 informations d'une notification : titre, achat, revente (+ marge), panne, lien ; et, s'il y en a un, le
+    point à contrôler avant d'acheter, le même que sur la carte (ranking.py)."""
     a = ad.analysis or {}
     buy = _eur(ad.price) + (f" + {_eur(ad.shipping)} port" if ad.shipping else "")
     fees = (a.get("cout_reel") or 0) - (ad.price or 0) - (ad.shipping or 0)
@@ -56,28 +57,32 @@ def _summary(ad: Ad) -> dict[str, str]:
                   + (f" · vente {demand}/10" if demand else ""),
         "fault": "aucune (revente en l'état)" if fault.lower() == "aucune"
         else f"{fault} (facilité {ease}/10)" if ease else fault,
+        "check": (rank_ad(ad, config)["check"] or "") if a else "",
         "url": ad.url,
     }
 
 
-def format_telegram(ad: Ad) -> str:
-    s, e = _summary(ad), html.escape
+def format_telegram(ad: Ad, config: dict[str, Any] | None = None) -> str:
+    s, e = _summary(ad, config), html.escape
+    check = f"⚠️ À contrôler : {e(s['check'])}\n" if s["check"] else ""
     return (
         f"<b>{e(s['title'])}</b>\n"
         f"💶 Achat : {e(s['buy'])}\n"
         f"📈 Revente : {e(s['resale'])}\n"
         f"🔧 Panne : {e(s['fault'])}\n"
+        f"{check}"
         f'🔗 <a href="{e(s["url"], quote=True)}">Voir l\'annonce</a>'
     )
 
 
-def format_discord(ad: Ad) -> dict[str, Any]:
-    s = _summary(ad)
+def format_discord(ad: Ad, config: dict[str, Any] | None = None) -> dict[str, Any]:
+    s = _summary(ad, config)
+    check = f"\n⚠️ À contrôler : {s['check']}" if s["check"] else ""
     embed: dict[str, Any] = {
         "title": s["title"][:256],
         "url": s["url"],
         "color": 0x16A34A,
-        "description": f"💶 Achat : {s['buy']}\n📈 Revente : {s['resale']}\n🔧 Panne : {s['fault']}"[:2000],
+        "description": f"💶 Achat : {s['buy']}\n📈 Revente : {s['resale']}\n🔧 Panne : {s['fault']}{check}"[:2000],
     }
     if ad.image:
         embed["thumbnail"] = {"url": ad.image}
@@ -138,7 +143,8 @@ def _post(url: str, payload: dict[str, Any], channel: str) -> bool:
 
 
 class Notifier:
-    def __init__(self) -> None:
+    def __init__(self, config: dict[str, Any] | None = None) -> None:
+        self.config = config
         self.tg_token = env("TELEGRAM_BOT_TOKEN")
         self.tg_chat = env("TELEGRAM_CHAT_ID")
         self.discord_url = env("DISCORD_WEBHOOK_URL")
@@ -173,12 +179,12 @@ class Notifier:
             print(format_console(ad))
             return True
         ok = False
-        if "telegram" in self.channels and self._telegram(format_telegram(ad)):
+        if "telegram" in self.channels and self._telegram(format_telegram(ad, self.config)):
             ok = True
             _pause(0.5)
             self._telegram_links([ad])  # lien complet à part : facile à transférer
         if "discord" in self.channels:
-            ok |= self._discord(embeds=[format_discord(ad)])
+            ok |= self._discord(embeds=[format_discord(ad, self.config)])
         return ok
 
     def _telegram_links(self, ads: list[Ad]) -> None:
@@ -232,7 +238,7 @@ def _rank(ads: list[Ad], config: dict[str, Any] | None = None) -> list[Ad]:
     """Meilleures affaires d'abord, dans le même ordre que l'interface (ranking.py)."""
     def key(ad: Ad) -> tuple[float, int, float]:
         rank = rank_ad(ad, config)
-        return -rank["index"], -ad.score, -(rank["margin"] or 0)
+        return -rank["order"], -ad.score, -(rank["margin"] or 0)
 
     return sorted(ads, key=key)
 
@@ -284,7 +290,7 @@ def notify(ads: list[Ad], config: dict[str, Any]) -> list[Ad]:
     watch = _rank([a for a in analyzed if watch_score is not None and int(watch_score) <= a.score < min_score], config)
     pepites = [a for a in good if is_pepite(a)]
     grouped = [a for a in good if not is_pepite(a)]  # bonnes affaires, mais regroupées
-    notifier = Notifier()
+    notifier = Notifier(config)
 
     if watch:
         header = f"À vérifier ({len(watch)} annonce(s) notée(s) {watch_score}-{min_score - 1}/10)"

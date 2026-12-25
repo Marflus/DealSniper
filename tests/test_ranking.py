@@ -7,7 +7,8 @@ import pytest
 from dealsniper import analyzer
 from dealsniper.filters import check
 from dealsniper.models import Ad
-from dealsniper.ranking import BANDS, order_key, promise, rank_ad, rank_item, taste_points
+from dealsniper.ranking import BANDS, order_key, promise, rank_ad, rank_item
+from dealsniper.tastes import Tastes
 
 NOW = datetime(2026, 12, 25, 12, tzinfo=UTC)
 QUOTE = {"model": "thinkpad t480", "median": 200, "count": 12, "source": "annonces"}
@@ -40,7 +41,7 @@ def test_verdict_follows_the_max_price(price, verdict):
 
 
 def test_better_price_always_ranks_higher():
-    orders = [rank(price=p)["order"] for p in range(45, 200, 5)]  # en dessous : « prix anormalement bas »
+    orders = [rank(price=p)["order"] for p in range(60, 200, 5)]  # en dessous, le prix devient trop beau
     assert orders == sorted(orders, reverse=True) and len(set(orders)) == len(orders)  # aucune égalité
 
 
@@ -66,7 +67,7 @@ def test_offer_gives_the_price_to_propose_to_the_seller():
     ({"price_mode": "enchere", "analysis": {"marge_nette_estimee": 60}}, "enchère en cours"),
     ({"seller": {"positive_pct": 88, "reviews": 40}}, "vendeur mal noté"),
     ({"signals": ["pièce ou accessoire (pas l'appareil complet)"]}, "pièce ou accessoire"),
-    ({"market_deep": {"confiance": "faible"}}, "peu de prix réels trouvés"),
+    ({"market_deep": {"confiance": "faible", "revente_typique": 200}}, "peu de prix réels trouvés"),
 ])
 def test_good_price_with_a_doubt_is_to_check_and_says_why(change, reason):
     sure, doubtful = rank(price=80), rank(**{"price": 80, **change})
@@ -111,9 +112,13 @@ def test_freshness_price_drop_and_distance():
     assert near["order"] > far["order"] and "à 240 km, sans envoi" in far["minus"]
 
 
-def test_tastes_follow_favorites_more_than_hidden_ads():
-    assert taste_points({"PC": (10, 0)}, "PC") > 3 and -4 < taste_points({"PC": (0, 20)}, "PC") < -2
-    assert taste_points(None, "PC") == taste_points({}, None) == 0
+def test_tastes_move_the_ranking_and_say_why():
+    tastes = Tastes.learn([("Lenovo ThinkPad T480", "PC", "revente_directe", 1, True)] * 6
+                          + [("TV Samsung 50 pouces", "TV", "revente_directe", 1, False)] * 12)
+    liked, neutral = rank_item(item(price=110), None, tastes, NOW), rank(price=110)
+    assert liked["order"] > neutral["order"] and "vous gardez souvent : thinkpad" in liked["plus"]
+    tv = item(price=110, title="TV LG 43 pouces", category="TV")
+    assert "vous masquez souvent : TV" in rank_item(tv, None, tastes, NOW)["minus"]
 
 
 def test_gone_ads_are_last_whatever_their_index():

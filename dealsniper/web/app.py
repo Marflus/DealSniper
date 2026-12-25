@@ -535,9 +535,9 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
 
     @app.get("/api/preferences")
     def preferences():
-        """Goûts appris (par catégorie) pour le tri « Recommandé »."""
+        """Goûts appris de vos favoris, achats et masquées, pour le tri « Recommandé »."""
         with database() as db:
-            return jsonify(categories=db.preferences())
+            return jsonify(tastes=db.tastes().summary())
 
     @app.post("/api/ads/<uid>/mark")
     def mark_ad(uid: str):

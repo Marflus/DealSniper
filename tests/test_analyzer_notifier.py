@@ -86,6 +86,14 @@ def test_telegram_format_is_short():
     ]
 
 
+def test_telegram_names_the_point_to_check():
+    """Même alerte que sur la carte, en une ligne, seulement s'il y a un doute."""
+    fake = deal(9, "revente_directe")
+    fake.title, fake.price = "AirPods Pro 2 neufs", 25
+    fake.analysis.update(valeur_revente_estimee=110, panne_probable="aucune", cout_piece_estime=0)
+    assert format_telegram(fake).splitlines()[4] == "⚠️ À contrôler : contrefaçon possible"
+
+
 def test_notify_good_and_watch_digest(monkeypatch, config):
     digests = []
     monkeypatch.setattr("dealsniper.notifier.Notifier.send_digest",

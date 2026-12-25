@@ -51,7 +51,7 @@ ENOUGH_ADS = 20          # à partir de là, la cote se passe du prix de référ
 SIMILAR = "~"            # début de clé d'une gamme ou d'une recherche : annonces semblables, modèles mélangés
 SIMILAR_MIN = 8          # annonces semblables nécessaires…
 SIMILAR_SPREAD = 2.5     # … et écart maximum entre leurs quartiles : au-delà, elles n'ont rien de semblable
-INDEX_VERSION = 2        # à augmenter quand les règles de reconnaissance changent : les prix vus sont réindexés
+INDEX_VERSION = 3        # à augmenter quand les règles de reconnaissance changent : les prix vus sont réindexés
 
 # Mots-clés de catégorie trop vagues pour identifier un modèle (« pc portable 15 » ne veut rien dire).
 GENERIC = {"pc portable", "ordinateur portable", "laptop", "mini pc", "mini-pc", "tv", "ecran", "moniteur",

@@ -7,13 +7,14 @@ arrivaient à égalité.
 Verdict, d'après le coût réel (port et frais compris) comparé à l'achat max (costs.py : marge visée de 30 %, au moins
 10 €) :
 - à acheter  : au prix affiché, la marge visée est atteinte et rien d'inquiétant ;
-- à vérifier : le prix est bon, mais un point est à contrôler d'abord (panne inconnue, prix trop beau, enchère…) ;
+- à vérifier : le prix est bon, mais un point est à contrôler d'abord (panne inconnue, prix trop beau, valeur estimée
+  par l'IA seule et prix proche de l'achat max, enchère…) ;
 - à négocier : jusqu'à 25 % trop cher, un prix à proposer est donné ;
 - à passer   : trop cher même en négociant, ou risque d'arnaque élevé d'après l'onglet Analyse.
 
-Indice : le prix (50 points), le bénéfice en euros (25), la facilité de revente (10), puis des points en plus ou en
-moins (réparation, fiabilité de l'estimation, risques, fraîcheur, distance, goûts). Chaque verdict a sa plage, pour que
-le tri et l'étiquette ne se contredisent jamais. Les raisons les plus lourdes sont données en clair.
+Indice : le bénéfice espéré, calculé prudemment (prospect.py), en euros et rapporté à l'argent mis, puis quelques
+points en plus ou en moins (facilité de revente, risques, fraîcheur, distance, goûts). Chaque verdict a sa plage, pour
+que le tri et l'étiquette ne se contredisent pas. Les raisons les plus lourdes sont données en clair.
 """
 
 from __future__ import annotations
@@ -30,32 +31,26 @@ from .costs import NEGOTIABLE, cost_of, max_buy, net_margin, offer_for, price_ra
 from .filters import BRAND_SIGNAL, SHIP_UNKNOWN
 from .market import is_working
 from .models import SHIPPING_SITES, UNKNOWN_SHIPPING_SITES, Ad
+from .prospect import COPY_ALERT, FRAGILE, SOLID, UNKNOWN_FAULT_RE, copy_risk, curve, prospect, trip_cost, trust_of
 from .reference import reference_price
+from .tastes import Tastes, taste_of
 from .utils.text import normalize
 
 BUY, CHECK, BARGAIN, PASS = "acheter", "verifier", "negocier", "passer"
 LABELS = {BUY: "À acheter", CHECK: "À vérifier", BARGAIN: "À négocier", PASS: "À passer"}
-BANDS = {BUY: (60, 100), CHECK: (40, 79), BARGAIN: (30, 69), PASS: (0, 39)}  # plage d'indice de chaque verdict
+BANDS = {BUY: (50, 100), CHECK: (40, 85), BARGAIN: (30, 75), PASS: (0, 39)}  # plage d'indice de chaque verdict
 
 # Courbes : (valeur, points), reliées par des droites.
-VALUE = ((0.5, 50), (1.0, 34), (1.25, 18), (1.6, 6), (2.2, 0))              # coût réel / achat max
-GAIN = ((0, 0), (10, 3), (20, 6), (40, 11), (70, 16), (100, 20), (150, 25))  # bénéfice net au prix affiché (€)
-AI_NOTE = {1: -15, 2: -15, 3: -12, 4: -8, 5: -4, 6: 0, 7: 2, 8: 4, 9: 5, 10: 6}
-SOLID = 8  # nombre d'annonces à partir duquel une cote est solide
+GAIN = ((-30, 0), (0, 10), (10, 20), (20, 27), (40, 39), (70, 50), (100, 57), (150, 65), (250, 72))  # espéré (€)
+RETURN = ((0, 0), (0.25, 11), (0.5, 21), (1, 32), (2, 40), (4, 45))  # le même, rapporté à l'argent mis
+UNKNOWN = 44  # prix ou valeur inconnus : après les bonnes affaires, avant ce qui est trop cher
+AI_NOTE = {1: -12, 2: -12, 3: -8, 4: -5}  # une note basse signale un risque ; une bonne note ne dit rien de plus
 # Prix si bas qu'il faut se méfier (part de la valeur) ; l'achat est protégé sur Vinted et eBay.
 TOO_GOOD, TOO_GOOD_PROTECTED = 0.30, 0.22
-UNKNOWN_FAULT = re.compile(r"inconnu|indetermin|non precis|a diagnostiquer|\?")
+WORN_RE = re.compile(r"(?i)\bétat\s*:\s*satisfaisant")  # état choisi par le vendeur dans la liste de Vinted
+CONFIRM = "valeur à confirmer"
 
 Reason = tuple[float, str]
-
-
-def _curve(points: Sequence[tuple[float, float]], x: float) -> float:
-    if x <= points[0][0]:
-        return points[0][1]
-    for (x0, y0), (x1, y1) in zip(points, points[1:], strict=False):
-        if x <= x1:
-            return y0 + (y1 - y0) * (x - x0) / (x1 - x0)
-    return points[-1][1]
 
 
 def _hours_since(stamp: Any, now: datetime) -> float | None:
@@ -69,13 +64,6 @@ def _hours_since(stamp: Any, now: datetime) -> float | None:
 def is_accessory(signals: Sequence[str] | None) -> bool:
     """Jeu, pièce ou accessoire vendu seul (signal posé par filters.check)."""
     return any(s.startswith(("jeu ou accessoire", "pièce ou accessoire")) for s in signals or ())
-
-
-def taste_points(tastes: Mapping[str, tuple[int, int]] | None, category: str | None) -> float:
-    """−5 à +5 selon vos favoris et achats (et, trois fois moins, vos masquées) dans cette catégorie."""
-    liked, hidden = (tastes or {}).get(category or "?", (0, 0))
-    disliked = 0.3 * hidden  # on masque souvent pour le prix, pas parce que la catégorie déplaît
-    return 5 * (liked - disliked) / (liked + disliked + 4)
 
 
 def expected_value(ad: Ad, config: dict[str, Any] | None = None) -> float | None:
@@ -104,17 +92,18 @@ def promise(ad: Ad, config: dict[str, Any] | None = None) -> tuple[bool, bool, f
 
 
 def rank_item(item: Mapping[str, Any], config: dict[str, Any] | None = None,
-              tastes: Mapping[str, tuple[int, int]] | None = None, now: datetime | None = None) -> dict[str, Any]:
+              tastes: Tastes | None = None, now: datetime | None = None) -> dict[str, Any]:
     """Indice, verdict et raisons d'une annonce (dictionnaire de l'interface, marge et note déjà à jour)."""
     now = now or datetime.now(UTC)
     analysis: Mapping[str, Any] = item.get("analysis") or {}
     market: Mapping[str, Any] = item.get("market") or {}
     deep: Mapping[str, Any] = item.get("market_deep") or {}
-    source = str(item.get("source") or "")
+    title, source = str(item.get("title") or ""), str(item.get("source") or "")
     auction = item.get("price_mode") == "enchere"
     signals = item.get("signals") or []
-    description = str(item.get("description") or "")
-    reference = None if deep or market.get("median") else reference_price(str(item.get("title") or ""), config)
+    accessory = is_accessory(signals)
+    reference = None if deep or market.get("median") else reference_price(title, config)
+    checked = (deep.get("arnaque") or {}).get("niveau")  # risque d'arnaque jugé par l'onglet Analyse
 
     cost = cost_of(dict(item), config)
     typical, piece = _worth(item, analysis, market, deep, reference)
@@ -130,9 +119,17 @@ def rank_item(item: Mapping[str, Any], config: dict[str, Any] | None = None,
     def add(points: float, text: str) -> None:
         (good if points > 0 else bad).append((points, text))
 
-    points = 0.0
+    checks: list[str] = []  # ce qui empêche de dire « à acheter » les yeux fermés
+    hope, unsure = None, False
     if ratio is not None and typical and cost:
-        points += _curve(VALUE, ratio) + _curve(GAIN, max(0.0, margin or 0))
+        price = float(item["price"])
+        trust = trust_of(market, deep, reference)
+        hope = prospect(title, price, cost.total, typical, piece, trust, analysis, limit=limit, auction=auction,
+                        protected=_protected(source), suspect=not accessory and checked != "faible",
+                        trip=0.0 if _delivered(item, source) else trip_cost(item.get("distance_km")))
+        points = curve(GAIN, hope.gain) + curve(RETURN, hope.share)
+        # Valeur devinée (IA seule, annonces semblables) : si l'estimation prudente dépasse l'achat max, à confirmer.
+        unsure = ratio <= 1 and trust < FRAGILE and cost.total > (max_buy(hope.value, piece) or 0)
         under = round(100 * (1 - cost.total / typical))
         if ratio <= 1:
             add(50 - 30 * ratio, f"{under} % sous sa valeur")
@@ -140,17 +137,20 @@ def rank_item(item: Mapping[str, Any], config: dict[str, Any] | None = None,
             add(-20 * ratio, f"{cost.total - limit:.0f} € au-dessus de l'achat max")
         else:
             add(-30, "aucun prix ne laisse de marge")
+        if hope.risk and copy_risk(title, price, hope.value) >= COPY_ALERT:
+            add(-12, "souvent contrefait, et bien moins cher que l'original")
+            checks.append("contrefaçon possible")
     else:
-        points += 20
+        points = float(UNKNOWN)
         add(-9, "prix à demander" if cost is None else "valeur inconnue")
 
-    checks: list[str] = []  # ce qui empêche de dire « à acheter » les yeux fermés
-    points += _sale(analysis, add) + _repair(analysis, add, checks)
-    points += _trust(analysis, market, deep, reference, description, add, checks)
     points += _risks(item, analysis, deep, source, auction, cost.total if cost else None, typical, add, checks)
-    points += _delivery(item, source, add)
-    points += _moment(item, now, add)
-    if is_accessory(signals):
+    _repair(analysis, add, checks)
+    points += _trust(analysis, market, deep, reference, str(item.get("description") or ""), add, checks)
+    points += _sale(analysis, add) + _delivery(item, source, add) + _moment(item, now, add)
+    if unsure:
+        checks.append(CONFIRM)
+    if accessory:
         points -= 10
         add(-10, "pièce ou accessoire seul")
         checks.append("pièce ou accessoire")
@@ -161,13 +161,13 @@ def rank_item(item: Mapping[str, Any], config: dict[str, Any] | None = None,
     if item.get("watched"):
         points += 6
         add(6, "correspond à une veille")
-    taste = taste_points(tastes, item.get("category"))
+    taste, why = taste_of(tastes, item)
     points += taste
-    if taste >= 1.5:
-        add(taste, "catégorie que vous aimez")
+    if why:
+        add(taste, why)
 
     ai_note = _ai_note(analysis)
-    scam = (deep.get("arnaque") or {}).get("niveau") == "élevé"
+    scam = checked == "élevé"
     if scam:
         verdict = PASS  # aucun prix ne rattrape une arnaque probable
     elif ratio is None:
@@ -181,7 +181,7 @@ def rank_item(item: Mapping[str, Any], config: dict[str, Any] | None = None,
     low, high = BANDS[verdict]
     index = min(high, max(low, points))
     if ratio is None:
-        index = min(index, 55)
+        index = min(index, 55)  # sans prix ou sans valeur, jamais devant une bonne affaire
     if scam:
         index = min(index, 10)
     offer = offer_for(limit, item.get("shipping"), source, config) if limit and limit > 0 else None
@@ -197,6 +197,7 @@ def rank_item(item: Mapping[str, Any], config: dict[str, Any] | None = None,
         "verdict": verdict, "label": LABELS[verdict], "check": check, "headline": headline, "advice": advice,
         "limit": limit if limit and limit > 0 else None, "offer": offer,
         "ratio": None if ratio is None else round(ratio, 2), "margin": margin,
+        "expected": round(hope.gain) if hope else None,
         "plus": [text for _, text in sorted(good, reverse=True)[:4]],
         "minus": [text for _, text in sorted(bad)[:4]],
     }
@@ -222,6 +223,9 @@ def _advice(verdict: str, ratio: float | None, priced: bool, paid: str, limit: f
         return f"Enchérir jusqu'à {_euros(offer or limit)}", "Au-delà, la marge visée n'est plus atteinte."
     if verdict == BUY:
         return "À acheter", f"{paid} pour un achat max de {top} : la marge visée est là."
+    if verdict == CHECK and check == CONFIRM:
+        return f"À vérifier : {check}", (f"{paid} pour un achat max de {top}, si la revente estimée est juste : aucun "
+                                         "vrai prix ne la confirme, l'analyse approfondie peut le faire.")
     if verdict == CHECK:
         return f"À vérifier : {check}", f"Bon prix ({paid} pour un achat max de {top}), ce point est à contrôler avant."
     if verdict == BARGAIN:
@@ -291,49 +295,52 @@ def _ai_note(analysis: Mapping[str, Any]) -> int | None:
     return int(note)
 
 
+def _protected(source: str) -> bool:
+    """Le site rembourse un achat non conforme."""
+    return source in SHIPPING_SITES or source == "ebay"
+
+
+def _delivered(item: Mapping[str, Any], source: str) -> bool:
+    return bool(item.get("shippable")) or source in SHIPPING_SITES or item.get("shipping") is not None
+
+
 def _sale(analysis: Mapping[str, Any], add) -> float:
     ease = analysis.get("facilite_vente")
     if ease is None:
-        return 5.0
+        return 0.0
     if ease >= 8:
         add(4 + ease / 5, "se revend vite")
     elif ease <= 4:
         add(ease - 9, "difficile à revendre")
-    return (int(ease) - 1) * 10 / 9
+    return 0.6 * (int(ease) - 5)
 
 
-def _repair(analysis: Mapping[str, Any], add, checks: list[str]) -> float:
+def _repair(analysis: Mapping[str, Any], add, checks: list[str]) -> None:
+    """Raisons seulement : les chances de réussir sont déjà dans le bénéfice espéré."""
     if not analysis:
-        return 0.0
+        return
     if analysis.get("type_affaire") != "reparation":
         add(3, "rien à réparer")
-        return 5.0
+        return
     fault = str(analysis.get("panne_probable") or "").strip().lower()
     ease = analysis.get("facilite_reparation")
-    points = 0.0
-    if not fault or UNKNOWN_FAULT.search(fault):
-        points -= 5
+    if not fault or UNKNOWN_FAULT_RE.search(fault):
         add(-8, "panne inconnue")
         checks.append("panne inconnue")
     if ease is not None and ease <= 4:
         add(-9, "réparation difficile")
         checks.append("réparation difficile")
-        return points - 8
-    if ease is not None and ease >= 8:
+    elif ease is not None and ease >= 8:
         add(4, "réparation facile")
-        return points + 3
-    return points
 
 
 def _trust(analysis: Mapping[str, Any], market: Mapping[str, Any], deep: Mapping[str, Any],
            reference: tuple[int, int] | None, description: str, add, checks: list[str]) -> float:
-    """Peut-on croire l'estimation ? Prix réels vérifiés > cote solide > repère > avis de l'IA seule."""
+    """D'où vient l'estimation (sa fiabilité est déjà dans le bénéfice espéré), et ce que l'IA y a vu d'inquiétant."""
     points = 0.0
     count = int(market.get("count") or 0)
     if deep:
-        level = deep.get("confiance")
-        points += {"élevée": 8, "moyenne": 4}.get(str(level), -4)
-        if level == "faible":
+        if deep.get("confiance") == "faible":
             add(-7, "analyse approfondie peu sûre")
             checks.append("peu de prix réels trouvés")
         else:
@@ -343,15 +350,10 @@ def _trust(analysis: Mapping[str, Any], market: Mapping[str, Any], deep: Mapping
         if analysis.get("sans_ia"):
             checks.append("valeur approximative")
     elif count >= SOLID and not market.get("truncated"):
-        points += 4
         add(5, f"cote fiable ({count} annonces)")
     elif market.get("completed"):
-        points += 3
         add(3, "cote et prix de référence")
-    elif market or reference:
-        points += 1
-    else:
-        points -= 4
+    elif not market and not reference:
         add(-3, "valeur estimée par l'IA seule")
     note = _ai_note(analysis)
     if note is not None and not deep:
@@ -364,6 +366,9 @@ def _trust(analysis: Mapping[str, Any], market: Mapping[str, Any], deep: Mapping
     if analysis and len(told.strip()) < 15 and not deep:
         points -= 3
         add(-4, "peu d'informations sur l'état")
+    if WORN_RE.search(description) and analysis.get("type_affaire") != "reparation" and not deep:
+        points -= 3
+        add(-5, "état « satisfaisant », le plus bas de Vinted")
     return points
 
 
@@ -371,7 +376,6 @@ def _risks(item: Mapping[str, Any], analysis: Mapping[str, Any], deep: Mapping[s
            cost: float | None, typical: float | None, add, checks: list[str]) -> float:
     points = 0.0
     if auction:
-        points -= 6
         add(-7, "enchère : le prix va monter")
         checks.append("enchère en cours")
     seller = item.get("seller") or {}
@@ -383,12 +387,10 @@ def _risks(item: Mapping[str, Any], analysis: Mapping[str, Any], deep: Mapping[s
     elif reviews is not None and int(reviews) < 5:
         points -= 4
         add(-5, "vendeur avec très peu d'avis")
-    protected = source in SHIPPING_SITES or source == "ebay"
-    threshold = TOO_GOOD_PROTECTED if protected else TOO_GOOD
+    threshold = TOO_GOOD_PROTECTED if _protected(source) else TOO_GOOD
     works = analysis.get("type_affaire") != "reparation"
     if cost and typical and works and not auction and not is_accessory(item.get("signals")) \
-            and cost < threshold * typical:
-        points -= 10
+            and cost < threshold * typical:  # le risque est déjà dans le bénéfice espéré
         add(-11, "prix anormalement bas")
         checks.append("prix anormalement bas")
     scam = (deep.get("arnaque") or {}).get("niveau")  # onglet Analyse
@@ -410,15 +412,14 @@ def _risks(item: Mapping[str, Any], analysis: Mapping[str, Any], deep: Mapping[s
 
 def _delivery(item: Mapping[str, Any], source: str, add) -> float:
     distance = item.get("distance_km")
-    if item.get("shippable") or source in SHIPPING_SITES or item.get("shipping") is not None:
+    if _delivered(item, source):
         return 1.0 if distance is not None and distance <= 15 else 0.0
-    if distance is not None:
+    if distance is not None:  # le trajet est déjà compté dans le bénéfice espéré
         if distance <= 15:
             add(4, f"à {distance:.0f} km")
             return 3.0
-        if distance > 50:
+        if distance > 30:
             add(-5 - distance / 50, f"à {distance:.0f} km, sans envoi")
-            return -15.0 if distance > 200 else -8.0 if distance > 100 else -3.0
         return 0.0
     if source in UNKNOWN_SHIPPING_SITES:
         add(-2, "envoi non précisé")

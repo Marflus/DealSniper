@@ -10,7 +10,7 @@ from dealsniper.db import Database
 from dealsniper.engine import Engine
 from dealsniper.market import INDEX_VERSION, Market, SearchCaps, quote_from_rows
 from dealsniper.models import Ad
-from dealsniper.reference import reference_price
+from dealsniper.reference import MODELS, reference_price
 
 
 @pytest.mark.parametrize("title, key", [
@@ -44,9 +44,25 @@ def test_spec_bonus_reads_the_configuration():
 
 
 def test_reference_uses_the_recognised_model():
-    assert reference_price("Lenovo T480 i5 8 Go") == (220, 280)  # sans le mot « thinkpad »
-    assert reference_price("Dell Latitude E7470") == reference_price("Dell Latitude 7470") == (160, 210)
+    assert reference_price("Lenovo T480 i5 8 Go") == MODELS["thinkpad t480"]  # sans le mot « thinkpad »
+    assert reference_price("Dell Latitude E7470") == reference_price("Dell Latitude 7470") == MODELS["latitude 7470"]
     assert reference_price("MacBook Pro 14 M1 Pro 16 Go") is None  # pas le prix d'un M1 simple
+    assert reference_price("PC gamer RTX 3070") is None  # un PC complet, pas la carte graphique
+
+
+def test_every_reference_is_a_model_of_the_catalog():
+    """Une clé mal écrite ne servirait jamais : chaque nom de la table est celui que le catalogue reconnaît."""
+    assert [name for name in MODELS if known_model(name) != name] == []
+    assert [name for name, (low, high) in MODELS.items() if not 0 < low < high <= 1.6 * low] == []
+
+
+def test_names_written_another_way():
+    assert known_model("Apple iPad 10.2 2021 64 Go") == "ipad 9"
+    assert known_model("iPad Pro 11 2021") == "ipad pro 11 2021"
+    assert known_model("Samsung S23 128 Go") == "galaxy s23"
+    assert known_model("Samsung Tab S6 Lite") == "galaxy tab s6 lite"
+    assert known_model("SSD Samsung M2 1 To") is None
+    assert known_model("Microsoft Surface Pro 2017") == "surface pro 5"
 
 
 def test_quote_built_under_a_price_cap_is_flagged():

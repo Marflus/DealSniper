@@ -7,8 +7,9 @@ def test_reference_ranges_by_model():
     assert reference_price("Steam Deck OLED 512 Go") == (430, 520)
     assert reference_price("Steam Deck Oled 1TB") == (520, 620)
     assert reference_price("Steam Deck LCD 512GB") == (320, 380)
-    assert reference_price("MacBook Air M1 2020 8/256") == (400, 470)
-    assert reference_price("Lenovo ThinkPad T480s i5") == (240, 300)
+    assert reference_price("MacBook Air M1 2020 8/256") == (370, 440)
+    assert reference_price("Lenovo ThinkPad T480s i5") == (175, 235)
+    assert reference_price("iPhone 13 128 Go") == (185, 220) and reference_price("iPhone 13 Pro") is None
     # jeux, manettes, pièces : jamais le prix de l'appareil
     assert reference_price("Manette PS5 DualSense") is None
     assert reference_price("Clavier Lenovo ThinkPad T480") is None
@@ -57,5 +58,5 @@ def test_reference_never_lifts_an_unrecognised_accessory():
 
 def test_recent_generations_and_parts_are_not_matched():
     assert reference_price("Lenovo ThinkPad T14 Gen 5 - In Garanzia") is None
-    assert reference_price("Lenovo ThinkPad T14 Gen 1 i5") == (320, 400)
+    assert reference_price("Lenovo ThinkPad T14 Gen 1 i5") == (215, 280)
     assert reference_price("Moteur complet dyson v10 (BC10)") is None

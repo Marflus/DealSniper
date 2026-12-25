@@ -80,10 +80,10 @@ def test_truncated_quote_is_only_a_floor():
     """Cote de 112 € faite d'annonces cherchées sous 130 € : la vraie valeur est au-dessus."""
     item = ad(source="ebay", market=quoted(112, truncated=True))
     text = analyzer.format_ad(1, item, 100)
-    assert "cote d'au moins 112 €" in text and "repère 220-280 €" in text
-    clean = analyzer.make_realistic(raw(240), item)
-    assert clean["valeur_typique"] == 240 and clean["source_revente"] == "ia"
-    assert analyzer.make_realistic(raw(150), item)["valeur_typique"] == 220  # ramenée au bas du repère
+    assert "cote d'au moins 112 €" in text and "repère 165-225 €" in text
+    clean = analyzer.make_realistic(raw(210), item)
+    assert clean["valeur_typique"] == 210 and clean["source_revente"] == "ia"
+    assert analyzer.make_realistic(raw(120), item)["valeur_typique"] == 165  # ramenée au bas du repère
     unknown = ad("Objet rare", source="ebay", market=quoted(112, truncated=True))
     assert analyzer.make_realistic(raw(90), unknown)["valeur_typique"] == 112
 

@@ -9,7 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from .catalog import quantity
+from .catalog import known_model, quantity, spec_bonus
 from .config import env
 from .costs import cap_score, cost_of, max_buy, net_margin, price_ratio
 from .models import Ad
@@ -221,7 +221,8 @@ def typical_value(ai_value: float, ad: Ad, config: dict[str, Any] | None = None)
     else:
         ref = reference_price(ad.title, config)
         units = quantity(ad.title) or 1
-        low, high = (ref[0] * units, ref[1] * units) if ref else (0.0, 0.0)
+        low, high = (float(ref[0] * units), float(ref[1] * units)) if ref else (0.0, 0.0)
+        high *= 1 + spec_bonus(f"{ad.title} {ad.description[:300]}", known_model(ad.title) or "")
         source = "repère" if ref else "cote"
         low, high = max(low, median), max(high, median) if ref else 0.0
     if ai_value < DOUBT * low:

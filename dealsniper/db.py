@@ -12,6 +12,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from .models import Ad
+from .tastes import Tastes
 from .utils.products import same_title
 from .utils.text import normalize
 
@@ -241,23 +242,17 @@ class Database:
             (fingerprint, site, _stamp(-timedelta(days=days))))
         return next((where for where, other in rows if title is None or same_title(title, other or "")), None)
 
-    def tastes(self) -> dict[str, tuple[int, int]]:
-        """Goûts appris, par catégorie : (favoris + achats, masquées)."""
-        counts: dict[str, list[int]] = {}
-        for category, favorite, hidden in self._sql(
-                "SELECT COALESCE(json_extract(data, '$.category'), '?'), favorite, hidden FROM seen "
-                "WHERE favorite = 1 OR hidden = 1"):
-            entry = counts.setdefault(category, [0, 0])
-            entry[0] += favorite
-            entry[1] += hidden
-        for category, bought in self._sql("SELECT category, COUNT(*) FROM purchases WHERE category IS NOT NULL "
-                                          "GROUP BY category"):
-            counts.setdefault(category, [0, 0])[0] += bought
-        return {category: (liked, hidden) for category, (liked, hidden) in counts.items()}
-
-    def preferences(self) -> dict[str, int]:
-        """Par catégorie : favoris (et achats) moins masquées."""
-        return {category: liked - hidden for category, (liked, hidden) in self.tastes().items()}
+    def tastes(self) -> Tastes:
+        """Goûts appris de vos favoris, achats et annonces masquées. Une masquée trop chère ou mal notée (moins de 5/10)
+        ne compte pas : c'est son prix ou sa panne qui déplaisait."""
+        marked = self._sql(
+            "SELECT json_extract(data, '$.title'), json_extract(data, '$.category'), "
+            "json_extract(data, '$.analysis.type_affaire'), favorite FROM seen "
+            "WHERE favorite = 1 OR (hidden = 1 AND score >= 5)")
+        choices = [(title or "", category, kind, 1.0, bool(kept)) for title, category, kind, kept in marked]
+        choices += [(title or "", category, None, 2.0, True)  # un achat dit deux fois plus qu'un favori
+                    for title, category in self._sql("SELECT title, category FROM purchases")]
+        return Tastes.learn(choices)
 
     def mark(self, uid: str, **marks: bool | None) -> bool:
         """Favori (`favorite`), masquée (`hidden`), passée en revue (`reviewed`) ; False si l'annonce est inconnue."""

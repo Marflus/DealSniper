@@ -40,9 +40,11 @@ NOT_THE_DEVICE = {"jeu ou accessoire": "pas la console elle-même", "pièce ou a
 
 log = logging.getLogger(__name__)
 
-LIKE_THE_DEVICE = 0.5  # « Nintendo Switch Animal Crossing » à la moitié du prix d'une Switch : la console, pas le jeu
+# À partir de cette part du prix de l'appareil, c'est lui : « Nintendo Switch Animal Crossing » à 90 € est la console.
+# Plus haut pour une pièce : un écran ou un clavier d'origine peut coûter la moitié de l'appareil.
+LIKE_THE_DEVICE = {"jeu ou accessoire": 0.5, "pièce ou accessoire": 0.75}
 
-RULES_VERSION = 3  # à augmenter quand les règles du filtre changent : les annonces écartées sont réexaminées une fois
+RULES_VERSION = 4  # à augmenter quand les règles du filtre changent : les annonces écartées sont réexaminées une fois
 
 
 def criteria_id(config: dict[str, Any]) -> str:
@@ -150,7 +152,7 @@ def accessory_of(ad: Ad, config: dict[str, Any], search: dict[str, Any] | None =
         return None
     model = known_model(ad.title)
     low, _ = (reference_price(model, config) if model else None) or (0, 0)
-    if low and ad.price is not None and ad.price_mode != "enchere" and ad.price >= LIKE_THE_DEVICE * low:
+    if low and ad.price is not None and ad.price_mode != "enchere" and ad.price >= LIKE_THE_DEVICE[kind] * low:
         return None
     if kind.startswith("pièce") and not model:
         title = normalize(ad.title)

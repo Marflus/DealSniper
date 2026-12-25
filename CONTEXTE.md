@@ -31,10 +31,19 @@ les décisions en attente et les limites à respecter. Pour le détail technique
   max ≤ 1 : acheter ; ≤ 1,25 : négocier ; au-delà : passer. Ne jamais recalculer ces seuils ailleurs.
 - **Classement** : `ranking.py` donne l'indice sur 100, le verdict, les raisons et les phrases affichées (`headline`,
   `advice`). Carte, fiche, tri rapide, onglet Analyse, CSV, ordre des notifications : tout vient de là. L'interface
-  n'invente pas de verdict.
+  n'invente pas de verdict. L'indice suit le bénéfice **espéré** (`prospect.py`) : estimation ramenée vers le prix demandé
+  quand sa source est fragile, réparation qui peut rater, prix trop beau, contrefaçon, trajet. Essayé sur des marchés
+  simulés : trier par bénéfice **affiché** met en tête les valeurs surestimées. L'achat max et le bénéfice affichés ne
+  changent pas (`costs.py`). Goûts : `tastes.py`, 8 points au plus, relatifs à la part d'annonces gardées d'habitude.
 - **Valeur d'un objet** : `catalog.py` reconnaît le modèle, `market.py` calcule la cote (avec le prix max des recherches :
-  une médiane collée au plafond est « tronquée » et n'écarte rien), `reference.py` donne les repères de prix. L'IA ne
-  décide seule que sans cote ni repère.
+  une médiane collée au plafond est « tronquée » et n'écarte rien). Moins de 20 annonces : cote complétée par le repère.
+  Modèle inconnu : comparaison aux annonces semblables de la même recherche (clé commençant par `~`), qui guide l'IA sans
+  jamais écarter. `reference.py` : repères par modèle du catalogue, relevés le 25/12/2026 (sources dans le fichier) ;
+  `analyzer.reference_prices` de `config.yaml` passe avant. L'IA ne décide seule que sans cote ni repère.
+- **Jeux, pièces, accessoires seuls** (`utils/products.py`, réglage `filters.drop_accessories`) : écartés sans IA, sauf si
+  une recherche les vise ou si leur prix est celui de l'appareil. Titres d'essai dans `tests/titres/`.
+- Règles changées : augmenter `filters.RULES_VERSION` (les écartées sont réexaminées une fois) et `market.INDEX_VERSION`
+  (les prix vus sont réindexés une fois).
 - **Annonces écartées** : réexaminées gratuitement si les critères changent (`filters.criteria_id`), si le prix baisse ou
   si le titre change ; les annonces notées ne sont jamais repayées.
 - **Interface** : `app.js` (filtres et tris dans le navigateur, sur les données de `/api/ads`), `triage.js` (tri rapide),
