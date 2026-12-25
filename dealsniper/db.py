@@ -13,6 +13,7 @@ from pathlib import Path
 
 from .models import Ad
 from .utils.products import same_title
+from .utils.text import normalize
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS seen (
@@ -204,18 +205,21 @@ class Database:
                                 tuple(uids))
         return {uid for (uid,) in rows}
 
-    async def rejected_to_recheck(self, prices: dict[str, float | None], criteria: str) -> set[str]:
+    async def rejected_to_recheck(self, listed: Iterable[Ad], criteria: str) -> set[str]:
         """Annonces écartées qui méritent un nouvel examen : jamais vues avec ces critères (réglages changés, écartée
-        par une recherche ponctuelle…), ou dont le prix a baissé depuis."""
-        if not prices:
+        par une recherche ponctuelle…), dont le prix a baissé, ou dont le vendeur a changé le titre
+        (« RÉSERVÉ ThinkPad T480 » redevenu « ThinkPad T480 »)."""
+        ads = {ad.uid: ad for ad in listed}
+        if not ads:
             return set()
         rows = await self._asql(
-            "SELECT uid, COALESCE(criteria, ''), json_extract(data, '$.price') FROM seen "
-            f"WHERE status = 'rejected' AND uid IN ({_marks(len(prices))})", tuple(prices))
+            "SELECT uid, COALESCE(criteria, ''), json_extract(data, '$.price'), json_extract(data, '$.title') "
+            f"FROM seen WHERE status = 'rejected' AND uid IN ({_marks(len(ads))})", tuple(ads))
         due = set()
-        for uid, already, old in rows:
-            price = prices[uid]
-            if criteria not in already or (price is not None and old is not None and price < old):
+        for uid, already, old_price, old_title in rows:
+            ad = ads[uid]
+            cheaper = ad.price is not None and old_price is not None and ad.price < old_price
+            if criteria not in already or cheaper or normalize(ad.title) != normalize(old_title or ad.title):
                 due.add(uid)
         return due
 
@@ -568,16 +572,12 @@ class Database:
                                 (model, _stamp(-timedelta(days=days))))
         return [(price, cap) for price, cap in rows]
 
-    def price_history(self, model: str, months: int = 12) -> list[dict]:
-        """Médiane mensuelle du prix d'un modèle (annonces en état de marche), pour le graphe de cote."""
+    def price_history(self, model: str, months: int = 12) -> list[tuple[str, float, float | None]]:
+        """(mois, prix, plafond de la recherche) des annonces en état de marche d'un modèle (graphe de cote)."""
         since = _stamp(-timedelta(days=30 * months))
-        rows = self._sql("SELECT substr(seen_at, 1, 7) AS mois, price FROM prices "
-                         "WHERE model = ? AND working = 1 AND seen_at >= ? ORDER BY mois", (model, since))
-        by_month: dict[str, list[float]] = {}
-        for mois, price in rows:
-            by_month.setdefault(mois, []).append(price)
-        return [{"date": mois, "prix": round(statistics.median(prices)), "count": len(prices)}
-                for mois, prices in sorted(by_month.items())]
+        rows = self._sql("SELECT substr(seen_at, 1, 7), price, cap FROM prices "
+                         "WHERE model = ? AND working = 1 AND seen_at >= ?", (model, since))
+        return [(month, price, cap) for month, price, cap in rows]
 
     async def working_prices(self, model: str, days: int) -> list[float]:
         since = _stamp(-timedelta(days=days))

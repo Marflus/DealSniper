@@ -132,8 +132,8 @@ class Engine:
             # Recherche ponctuelle : critères différents → les annonces déjà écartées sont réévaluées
             # (les annonces déjà notées par l'IA ne sont pas repayées : elles figurent dans le compte rendu).
             again = await self.db.rejected_among(uids)
-        else:  # écartées avec d'autres critères, ou dont le prix a baissé : nouvel examen, gratuit
-            again = await self.db.rejected_to_recheck({ad.uid: ad.price for ad in listed}, self.criteria)
+        else:  # écartées avec d'autres critères, prix baissé ou titre changé : nouvel examen, gratuit
+            again = await self.db.rejected_to_recheck(listed, self.criteria)
         new_uids = unseen | again
         # Annonces déjà vues mais enregistrées sans photo : on complète avec celle de la liste (aucune requête).
         await self.db.fill_images({ad.uid: ad.image for ad in listed if ad.image and ad.uid not in new_uids})

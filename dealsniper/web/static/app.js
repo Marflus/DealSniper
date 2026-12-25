@@ -692,7 +692,7 @@ function loadHistory(ad) {
   const put = () => { const slot = $("#d-history"); if (slot) slot.innerHTML = ad.history_chart || ""; };
   if (ad.history_chart !== undefined) return put();
   api(`/api/ads/${encodeURIComponent(ad.uid)}/history`).then((data) => {
-    ad.history_chart = historyChart(data.history) || "";
+    ad.history_chart = historyChart(data) || "";
     put();
   }).catch(() => { ad.history_chart = ""; });
 }
@@ -867,9 +867,10 @@ function salesChart(d) {
   });
 }
 
-function historyChart(history) {
+function historyChart({ history, floor }) {
   return pointsChart(history, {
-    caption: "Cote du modèle dans le temps (prix médian des annonces vues, par mois)",
+    caption: floor ? "Cote du modèle par mois, au moins : vos recherches ont un prix max"
+      : "Cote du modèle par mois (prix médian des annonces vues)",
     line: true, aria: "Évolution de la cote du modèle par mois",
   });
 }

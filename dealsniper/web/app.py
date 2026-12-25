@@ -34,7 +34,7 @@ from ..config import DEFAULT_SAVED_SEARCHES, DESIRABLE_BRANDS, config_file, data
 from ..costs import cost_of, offer_for
 from ..db import Database
 from ..geo import Geo
-from ..market import category_brands, device_key
+from ..market import category_brands, device_key, monthly_quotes
 from ..ranking import mark_copies, rank_item
 from ..utils.products import matches_query, query_words
 from ..utils.text import normalize
@@ -549,8 +549,8 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
         with database() as db:
             ad = db.ad_data(uid)
             model = device_key(ad.get("title") or "", brands()) if ad else None
-            history = db.price_history(model) if model else []
-        return jsonify(model=model, history=history)
+            history, floor = monthly_quotes(db.price_history(model) if model else [])
+        return jsonify(model=model, history=history, floor=floor)
 
     @app.post("/api/ads/<uid>/market-analysis")
     def market_analysis(uid: str):

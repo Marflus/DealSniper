@@ -69,6 +69,14 @@ def test_rejected_ad_comes_back_when_its_price_drops(monkeypatch, config):
     assert ad["status"] == "analyzed" and (ad["price_drop"]["from"], ad["price_drop"]["to"]) == (230, 140)
 
 
+def test_cancelled_reservation_comes_back_once(monkeypatch, config):
+    """« RÉSERVÉ » enlevé du titre : l'annonce est de nouveau en vente, elle repasse au filtre (une seule fois)."""
+    booked, free = listed(1, "RÉSERVÉ Lenovo ThinkPad T490", 140), listed(1, "Lenovo ThinkPad T490", 140)
+    stats, stored = run_passes(monkeypatch, [(config, [ads]) for ads in (booked, booked, free, free)])
+    assert [s["nouvelles"] for s in stats] == [1, 0, 1, 0]
+    assert stored["Lenovo ThinkPad T490"]["status"] == "analyzed"
+
+
 def test_recheck_reuses_the_description_already_read(monkeypatch, config):
     """Écartée pour une panne lue sur sa fiche : au réexamen, on ne rouvre pas la page et on ne l'oublie pas."""
     ad = listed(1, "Dell Latitude 7490", 80)

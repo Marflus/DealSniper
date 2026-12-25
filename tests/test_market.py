@@ -76,17 +76,27 @@ def test_price_history_monthly_median(tmp_path):
     import asyncio
 
     from dealsniper.db import Database
+    from dealsniper.market import monthly_quotes
 
-    async def scenario():
-        db = Database(tmp_path / "h.db")
-        rows = [(f"u{i}", "thinkpad t480", p, 1, "ebay") for i, p in enumerate([180, 200, 220])]
-        await db.record_prices(rows)
-        hist = db.price_history("thinkpad t480")
-        db.close()
-        return hist
+    with Database(tmp_path / "h.db") as db:
+        asyncio.run(db.record_prices([(f"u{i}", "thinkpad t480", p, 1, "ebay", 0)
+                                      for i, p in enumerate([180, 190, 200, 210, 220])]))
+        asyncio.run(db.record_prices([("hs", "thinkpad t480", 40, 0, "ebay", 0)]))  # en panne : pas dans la cote
+        history, floor = monthly_quotes(db.price_history("thinkpad t480"))
+    assert [(h["prix"], h["count"]) for h in history] == [(200, 5)] and not floor
 
-    hist = asyncio.run(scenario())
-    assert len(hist) == 1 and hist[0]["prix"] == 200 and hist[0]["count"] == 3  # médiane du mois
+
+def test_price_history_ignores_months_cut_by_the_max_price():
+    """« thinkpad ≤ 130 € » : la médiane de ce mois-là (112 €) n'est pas la cote, la courbe ne doit pas plonger."""
+    from dealsniper.market import monthly_quotes
+
+    cut = [("2026-10", price, 130.0) for price in (95, 100, 110, 112, 115, 120, 125)]
+    free = [("2026-11", price, 0.0) for price in (200, 210, 220, 230, 240)]
+    few = [("2026-12", 150, 0.0)]  # une seule annonce : pas une cote
+    assert monthly_quotes(cut + free + few) == ([{"date": "2026-11", "prix": 220, "count": 5}], False)
+    history, floor = monthly_quotes(cut)
+    assert floor and history[0]["prix"] == 112  # rien d'autre : donné comme un plancher
+    assert monthly_quotes([]) == ([], False)
 
 
 def test_game_or_accessory_is_not_the_console(config):

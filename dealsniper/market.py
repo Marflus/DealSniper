@@ -20,7 +20,7 @@ import logging
 import re
 import statistics
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, replace
 from functools import lru_cache
 from typing import Any
@@ -222,6 +222,19 @@ def quote_from_rows(rows: list[PriceRow]) -> tuple[float, int, bool] | None:
         if not truncated:
             best = (median, len(prices), False)
     return best or widest
+
+
+def monthly_quotes(rows: Iterable[tuple[str, float, float | None]]) -> tuple[list[dict[str, Any]], bool]:
+    """Cote mois par mois pour le graphique de la fiche, à partir de (mois, prix, plafond) : même calcul que la cote
+    affichée. Renvoie ([{date, prix, count}], plancher) : les mois « tronqués » par le prix max des recherches sont
+    laissés de côté ; s'ils le sont tous, ils sont donnés quand même, mais ce ne sont que des planchers."""
+    months: dict[str, list[PriceRow]] = {}
+    for month, price, cap in rows:
+        months.setdefault(month, []).append((price, cap))
+    quotes = [(month, *found) for month, prices in sorted(months.items()) if (found := quote_from_rows(prices))]
+    solid = [quote for quote in quotes if not quote[3]]
+    return ([{"date": month, "prix": round(median), "count": count} for month, median, count, _ in solid or quotes],
+            bool(quotes) and not solid)
 
 
 class SearchCaps:
