@@ -71,7 +71,8 @@ DEFAULTS: dict[str, Any] = {
     },
     "searches": [],  # recherches communes, lancées sur tous les sites
     "location": {"france_only": True, "exclude_overseas": True, "home": ""},
-    "filters": {"drop_uncategorized": True, "keep_unknown_price": True, "min_price": 5, "price_drop_min_eur": 10,
+    "filters": {"drop_uncategorized": True, "drop_accessories": True, "keep_unknown_price": True, "min_price": 5,
+                "price_drop_min_eur": 10,
                 "deal_signals": [], "desirable_brands": DESIRABLE_BRANDS,
                 "buyer_ad_keywords": [], "global_exclude_keywords": [],
                 "sold_title_keywords": ["vendu", "reserve"],

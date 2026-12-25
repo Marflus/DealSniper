@@ -29,6 +29,7 @@ def test_analysis_order_follows_the_expected_deal_not_the_lowest_price(config):
     """Avant : le moins cher d'abord, donc un support à 6 € et un clavier à 8 € passaient devant un T480 à 90 €."""
     ads = [ad("Support ThinkPad", 6), ad("Clavier Dell Latitude 5490", 8), ad("Dell Latitude 5490 batterie HS", 120),
            ad("Dell Latitude 5490", 60), ad("ThinkPad modèle inconnu", 100)]
+    config["filters"]["drop_accessories"] = False
     for a in ads:
         assert check(a, config) is None
     assert [a.price for a in sorted(ads, key=promise)] == [60, 100, 120, 6, 8]

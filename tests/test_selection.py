@@ -53,7 +53,7 @@ def test_bad_ads_are_still_rejected(config):
         ("Recherche ThinkPad T480", "", "annonce d'acheteur"), ("Achète MacBook Air HS", "", "annonce d'acheteur"),
         ("ThinkPad T480 VENDU", "", "déjà vendue"), ("ThinkPad T480", "Ne s'allume pas, oxydé", "mot-clé exclu"),
         ("ThinkPad T480", "Mot de passe BIOS inconnu", "mot-clé exclu"), ("Meuble TV scandinave", "", "hors catégorie"),
-        ("Support mural TV", "", "hors catégorie"), ("Écran solaire SPF50", "", "hors catégorie"),
+        ("Support mural TV", "", "pièce ou accessoire seul"), ("Écran solaire SPF50", "", "hors catégorie"),
         ("Chaussures Adidas Predator", "", "hors catégorie"), ("Puma Nitro running", "", "hors catégorie"),
         ("Switch réseau 8 ports TP-Link", "", "hors catégorie"),
     ]:

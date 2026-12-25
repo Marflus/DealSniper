@@ -1,7 +1,10 @@
 """Filtre gratuit (aucun appel à Claude).
 
-Rejette, dans l'ordre : déjà vendue / réservée, hors catégorie, hors de France, annonce d'acheteur,
-mot-clé exclu, hors budget ou prix suspect, absence de signal si exigé.
+Rejette, dans l'ordre : déjà vendue / réservée, annonce d'acheteur, jeu, pièce ou accessoire vendu seul, hors
+catégorie, hors de France, mot-clé exclu, hors budget ou prix suspect, absence de signal si exigé.
+
+Ce que vous cherchez compte autant que les catégories : une annonce visée par l'une de vos recherches est gardée même
+si aucune catégorie ne la couvre, avec le prix max de cette recherche.
 
 Un mot-clé ne suffit pas à lui seul, son contexte compte : « aucune trace d'oxydation », « modèle très
 recherché », « acheté neuf en 2021 », « vendu avec chargeur » sont de bonnes annonces, pas des rejets.
@@ -16,26 +19,30 @@ import re
 import unicodedata
 from typing import Any
 
-from .catalog import known_model
+from .catalog import known_model, search_targets
 from .models import UNKNOWN_SHIPPING_SITES, Ad
+from .reference import reference_price
 from .utils.location import foreign_country, is_overseas
 from .utils.prices import has_foreign_currency
 from .utils.products import (
-    game_or_accessory,
-    matches_all,
+    accessory_kind,
+    accessory_words,
     matches_query,
-    part_or_accessory,
-    query_alternatives,
+    only_for_a_device,
+    query_words,
     same_model,
 )
 from .utils.text import affirmed_keyword, first_keyword, keyword_spans, normalize
 
 BRAND_SIGNAL = "marque recherchée :"
 SHIP_UNKNOWN = "livraison à vérifier"  # Facebook avec « livrable obligatoire » : envoi non précisé
+NOT_THE_DEVICE = {"jeu ou accessoire": "pas la console elle-même", "pièce ou accessoire": "pas l'appareil complet"}
 
 log = logging.getLogger(__name__)
 
-RULES_VERSION = 2  # à augmenter quand les règles du filtre changent : les annonces écartées sont réexaminées une fois
+LIKE_THE_DEVICE = 0.5  # « Nintendo Switch Animal Crossing » à la moitié du prix d'une Switch : la console, pas le jeu
+
+RULES_VERSION = 3  # à augmenter quand les règles du filtre changent : les annonces écartées sont réexaminées une fois
 
 
 def criteria_id(config: dict[str, Any]) -> str:
@@ -69,6 +76,17 @@ _OTHER_THINGS = {
 _SCREENS = {"tv", "television", "televiseur", "ecran", "moniteur", "oled", "qled"}
 _SCREEN_EXTRA = re.compile(r"(?:supports?|bras|pieds?|fixations?|telecommandes?|antennes?|housses?|decodeur|cables?)"
                            r"(?![a-z0-9])")
+# « Nintendo Switch OLED », « iPhone 12 écran cassé » : l'écran d'un autre appareil, pas un téléviseur.
+_HAS_A_SCREEN = re.compile(r"^(?:iphone|ipad|galaxy|google pixel|redmi|oneplus|macbook|imac|thinkpad|latitude|"
+                           r"elitebook|probook|zbook|surface|nintendo|steam deck|ps vita|apple watch|gopro|garmin|"
+                           r"rog ally|legion go)")
+# « Livre Raspberry Pi », « Robe Bose taille M » : ni l'un ni l'autre ne s'allume.
+_NOT_A_DEVICE = re.compile(
+    r"(?:(?:vends?|lot|de|un|une|\d+) )*(?:livres?|romans?|mangas?|bd|magazines?|revues?|manuels?|notices?|dvd|"
+    r"vinyles?|posters?|affiches?|figurines?|peluches?|puzzles?|robes?|jupes?|t-?shirts?|tee-?shirts?|polos?|pulls?|gilets?|"
+    r"sweats?|vestes?|manteaux?|blousons?|pantalons?|jeans?|shorts?|chemises?|chaussures?|baskets?|bottes?|sandales?|"
+    r"casquettes?|bonnets?|echarpes?|ceintures?|stickers?|autocollants?|mugs?|tasses?|porte-?cles?|parfums?)"
+    r"(?![a-z0-9])")
 _OTHER_RES = {k: re.compile(rf"(?<![a-z0-9])(?:{v})(?![a-z0-9])") for k, v in _OTHER_THINGS.items()}
 
 
@@ -77,16 +95,21 @@ def _means_something_else(keyword: str, text: str) -> bool:
     kw = normalize(keyword)
     if kw in _NEEDS_CONTEXT:
         return _PC_CONTEXT.search(text.replace(kw, " ", 1)) is None
-    if kw in _SCREENS and _SCREEN_EXTRA.match(text):
+    if kw in _SCREENS and (_SCREEN_EXTRA.match(text) or _HAS_A_SCREEN.match(known_model(text) or "")):
+        return True
+    thing = _NOT_A_DEVICE.match(text)
+    if thing and kw not in thing.group():  # sauf si c'est justement ce que vise la catégorie
         return True
     other = _OTHER_RES.get(kw)
     return bool(other and other.search(text)) and not (kw == "switch" and "nintendo" in text)
 
 
 def categorize(ad: Ad, categories: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """Catégorie de l'annonce : le titre prime sur la description (qui cite souvent d'autres modèles)."""
-    title = normalize(ad.title)
-    for text in (title, normalize(ad.description[:300])):
+    """Catégorie de l'annonce, d'après son titre, puis son modèle (« Lenovo T480 » est un ThinkPad, « HP 840 G5 » un
+    EliteBook), puis sa description, qui cite souvent d'autres modèles."""
+    title, model = normalize(ad.title), known_model(ad.title) or ""
+    family = " ".join(w for w in model.split() if not any(c.isdigit() for c in w))  # « elitedesk mini »
+    for text in (title, f"{model} | {family}", normalize(ad.description[:300])):
         for cat in categories:
             keywords = cat.get("keywords") or []
             if first_keyword(text, keywords) and any(
@@ -95,17 +118,53 @@ def categorize(ad: Ad, categories: list[dict[str, Any]]) -> dict[str, Any] | Non
     return None
 
 
-def search_budget(ad: Ad, config: dict[str, Any]) -> float | None:
-    """Prix max le plus haut des recherches configurées qui visent ce modèle (« macbook air m1 ≤ 380 € »), sinon
-    None. Un prix choisi pour un modèle précis passe avant le budget, plus général, de sa catégorie."""
+def all_searches(config: dict[str, Any]) -> list[dict[str, Any]]:
+    """Recherches communes et propres à chaque site activé."""
     searches = list(config.get("searches") or [])
     for site in (config.get("sites") or {}).values():
         if (site or {}).get("enabled", True):
             searches += (site or {}).get("searches") or []
-    prices = [float(s["max_price"]) for s in searches
-              if s.get("max_price") is not None and any(matches_all(ad.title, words)
-                                                        for words in query_alternatives(str(s.get("query") or "")))]
-    return max(prices, default=None)
+    return [s for s in searches if s.get("query")]
+
+
+def wanted_search(title: str, config: dict[str, Any]) -> dict[str, Any] | None:
+    """La plus précise de vos recherches qui vise ce titre, sinon None."""
+    found = [s for s in all_searches(config) if search_targets(str(s["query"]), title)]
+    return max(found, key=lambda s: len(query_words(str(s["query"]))), default=None)
+
+
+def search_budget(ad: Ad, config: dict[str, Any]) -> float | None:
+    """Prix max le plus haut des recherches configurées qui visent ce modèle (« macbook air m1 ≤ 380 € »), sinon
+    None. Un prix choisi pour un modèle précis passe avant le budget, plus général, de sa catégorie."""
+    return max((float(s["max_price"]) for s in all_searches(config)
+                if s.get("max_price") is not None and search_targets(str(s["query"]), ad.title)), default=None)
+
+
+def accessory_of(ad: Ad, config: dict[str, Any], search: dict[str, Any] | None = None) -> str | None:
+    """« jeu ou accessoire » / « pièce ou accessoire » quand l'annonce vend autre chose que l'appareil qu'elle cite.
+
+    Le prix départage les titres ambigus : « Nintendo Switch Animal Crossing » à 180 € est la console. Un accessoire qui
+    ne cite aucun appareil connu (« Clavier Logitech MX Keys ») est un produit comme un autre."""
+    kind = accessory_kind(ad.title)
+    if not kind:
+        return None
+    model = known_model(ad.title)
+    low, _ = (reference_price(model, config) if model else None) or (0, 0)
+    if low and ad.price is not None and ad.price_mode != "enchere" and ad.price >= LIKE_THE_DEVICE * low:
+        return None
+    if kind.startswith("pièce") and not model:
+        title = normalize(ad.title)
+        named = any(first_keyword(title, cat.get("keywords") or []) for cat in config["categories"])
+        if not named and not (search and only_for_a_device(ad.title)):
+            return None
+    return kind
+
+
+def asked_for(title: str, config: dict[str, Any]) -> bool:
+    """Une de vos recherches vise-t-elle ce jeu, cette pièce ou cet accessoire (« manette ps5 », « ssd 1 to ») ?"""
+    words = accessory_words(title)
+    return any((accessory_kind(query) or accessory_words(query) & words) and matches_query(title, query_words(query))
+               for query in (str(s["query"]) for s in all_searches(config)))
 
 
 def location_problem(ad: Ad, location_cfg: dict[str, Any]) -> str | None:
@@ -196,12 +255,25 @@ def check(ad: Ad, config: dict[str, Any]) -> str | None:
     found = known_model(ad.title) if models else None
     if found and not any(same_model(wanted, found) for wanted in models):
         return f"hors sujet (autre modèle : {found})"
-    cat = categorize(ad, config["categories"])
+    cat, search = categorize(ad, config["categories"]), wanted_search(ad.title, config)
+    if cat is None and search:  # visée par une de vos recherches : elle lui donne son nom et son prix max
+        name = re.sub(r"\s*\([^)]*\)", "", str(search["query"])).strip() or str(search["query"])
+        cat = {"name": name[:1].upper() + name[1:], "max_budget": search_budget(ad, config)}
+    ad.category = cat["name"] if cat else None
+
+    kw = buyer_ad(ad.title, filters.get("buyer_ad_keywords"))
+    if kw:
+        return f"annonce d'acheteur ({kw})"
+    kind = accessory_of(ad, config, search)
+    if kind:  # dit à l'IA de ne pas estimer le prix de l'appareil cité dans le titre
+        ad.signals = [f"{kind} ({NOT_THE_DEVICE[kind]})"]
+        if filters.get("drop_accessories", True) and not asked_for(ad.title, config):
+            return f"{kind} seul"
     if cat is None:
         if filters.get("drop_uncategorized", True):
             return "hors catégorie"
         cat = {"name": "Autre", "max_budget": filters.get("default_max_budget", 100)}
-    ad.category = cat["name"]
+        ad.category = cat["name"]
 
     reason = location_problem(ad, config["location"])
     if reason:
@@ -209,10 +281,6 @@ def check(ad: Ad, config: dict[str, Any]) -> str | None:
 
     title_n = normalize(ad.title)
     full_n = f"{title_n} {normalize(ad.description)}"
-
-    kw = buyer_ad(ad.title, filters.get("buyer_ad_keywords"))
-    if kw:
-        return f"annonce d'acheteur ({kw})"
 
     kw = exclusion_problem(full_n, (filters.get("global_exclude_keywords") or []) + (cat.get("exclude_keywords") or []))
     if kw:
@@ -247,17 +315,13 @@ def check(ad: Ad, config: dict[str, Any]) -> str | None:
             return f"prix suspect ({ad.price:.0f} € < {min_price:.0f} €)"
 
     candidates = cat.get("include_keywords", []) + filters.get("deal_signals", [])
+    nature = ad.signals if kind else []
     ad.signals = [k for k in dict.fromkeys(candidates) if first_keyword(full_n, [k])]
     if cat.get("require_include") and not ad.signals:
         return "aucun signal de panne simple ni de bonne affaire"
     if ship_unknown:
         ad.signals.append(SHIP_UNKNOWN)
-    kind = game_or_accessory(ad.title)
-    if kind:  # dit à l'IA de ne pas estimer le prix de la console citée dans le titre
-        ad.signals.append(f"{kind} (pas la console elle-même)")
-    elif part := part_or_accessory(ad.title):  # « Ventilateur ThinkPad T480 » : pas le prix du PC
-        kind = part
-        ad.signals.append(f"{part} (pas l'appareil complet)")
+    ad.signals += nature
     brand = first_keyword(title_n, filters.get("desirable_brands", []))
     if brand and not kind:  # marque recherchée (qualité, cote stable) : se revend plus vite et plus cher
         ad.signals.append(f"{BRAND_SIGNAL} {brand}")

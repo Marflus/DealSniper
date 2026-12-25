@@ -110,7 +110,9 @@ location:
 #  Pré-filtre (Python pur, 0 token)
 # -----------------------------------------------------------------------------
 filters:
-  drop_uncategorized: true    # rejette les annonces qui ne correspondent à aucune catégorie
+  drop_uncategorized: true    # rejette les annonces qui ne correspondent ni à une catégorie, ni à une recherche
+  drop_accessories: true      # rejette les jeux, pièces et accessoires vendus seuls (« Coque iPhone »), sauf ceux que
+                              # vise une de vos recherches (« manette ps5 »)
   keep_unknown_price: true    # garde les annonces dont le prix n'a pas pu être lu
   min_price: 5                # en dessous : souvent un faux prix (« 1 € à débattre »)
 

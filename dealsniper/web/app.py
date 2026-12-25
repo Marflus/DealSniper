@@ -281,7 +281,7 @@ def write_settings(new: dict[str, Any]) -> None:
             filters[field] = _seq(filters.get(field), _words(new["filters"][field]), flow=True)
     if "min_price" in (new.get("filters") or {}):
         filters["min_price"] = _number(new["filters"]["min_price"]) or 0
-    for key in ("drop_uncategorized", "keep_unknown_price"):
+    for key in ("drop_uncategorized", "drop_accessories", "keep_unknown_price"):
         if key in (new.get("filters") or {}):
             filters[key] = bool(new["filters"][key])
 

@@ -13,7 +13,9 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
+from functools import lru_cache
 
+from .utils.products import matches_all, query_variants, query_words, same_model
 from .utils.text import normalize
 
 Match = re.Match[str]
@@ -200,6 +202,11 @@ def _dell_number(family: str, digits: str = r"\d{4}") -> Callable[[Match, str], 
     return key
 
 
+# « Dell 7490 i5 » : numéros propres aux Latitude (un Inspiron ou un XPS n'en a pas de semblables).
+_LATITUDES = "72[5789]0|73[789]0|74[4-9]0|e[5-7][2-5][3-7]0"
+_OPTIPLEX = "30[4-9]0|50[4-9]0|70[1-9]0|90[12]0"
+
+
 def _micro(text: str) -> str:
     return " micro" if re.search(r"\b(?:micro|mff|mini|tiny|usff)\b", text) else ""
 
@@ -262,6 +269,8 @@ RULES: list[Rule] = [
     _rule(r"precision", _dell_number("precision")),
     _rule(r"optiplex", _dell_number("optiplex", r"\d{3,4}")),
     _rule(r"xps", _dell_number("dell xps", r"9\d{3}")),
+    _rule(rf"dell (?:pro )?e?({_LATITUDES})", lambda m, text: f"latitude {m.group(1).lstrip('e')}"),
+    _rule(rf"dell ({_OPTIPLEX}) (?:micro|mff|usff)", _fixed("optiplex {1} micro")),
     # --- HP
     _rule(r"(elitebook|probook|zbook)(?: (x360|folio|firefly|studio|fury|power|create|revolve|dragonfly))?",
           _hp_laptop),
@@ -334,6 +343,7 @@ def _flat(title: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9+.]+|\.(?!\d)", " ", normalize(title))).strip()
 
 
+@lru_cache(maxsize=16384)  # le même titre est demandé par le filtre, la cote, le repère et le classement
 def known_model(title: str) -> str | None:
     """Clé du premier modèle connu cité dans le titre, sinon None."""
     text = _flat(title)
@@ -348,6 +358,20 @@ def known_model(title: str) -> str | None:
                     best = (m.start(), order, name)
                 break
     return best[2] if best else None
+
+
+@lru_cache(maxsize=1024)
+def _query(query: str) -> list[tuple[list[str], str | None]]:
+    return [(query_words(variant), known_model(variant)) for variant in query_variants(query)]
+
+
+def search_targets(query: str, title: str) -> bool:
+    """Cette recherche vise-t-elle ce titre ? Tous ses mots, ou le même modèle écrit autrement : « sony wh-1000xm4 » et
+    « Casque Sony WH1000XM4 », « optiplex micro » et « Dell OptiPlex 7060 MFF »."""
+    found = known_model(title)
+    text = f"{title} {found}" if found else title
+    return any(same_model(model, found) if model and found else matches_all(text, words)
+               for words, model in _query(query))
 
 
 _LOT_RE = re.compile(r"\blot (?:de |d')?(\d{1,2})\b(?! ?(?:go|gb|to|cm|mm|pouces|w|v|ah)\b)|^(\d{1,2}) ?x (?=[a-z])|"

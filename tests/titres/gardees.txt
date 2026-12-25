@@ -1,0 +1,65 @@
+# Annonces à garder (titre|prix), avec les catégories fournies et les recherches de test_products.py.
+Steam Deck 256 Go|180
+Console Steam Deck LCD 64go|165
+Steam Deck OLED 512 Go comme neuf|330
+Valve Steam Deck 512 Go + housse|250
+Nintendo Switch OLED blanche|130
+Console Nintendo Switch V2 avec 2 jeux|110
+Nintendo Switch joycon qui drift|75
+Nintendo Switch Lite turquoise|70
+Nintendo Switch OLED + dock + manette pro|160
+Switch Nintendo ne s'allume plus|45
+PS5 slim digitale|280
+PS5 ne s'allume plus|90
+Playstation 5 édition standard|300
+Sony PS5 lecteur disque HS|180
+Carte graphique RTX 3070 MSI|130
+Gigabyte RTX 3070 Gaming OC 8Go|180
+Sony WH-1000XM4 noir|80
+Casque Sony WH1000XM4|110
+iPad Air 4 64 Go|150
+Apple iPad Air 2020 256go bleu|210
+GoPro Hero 9 Black|70
+Go Pro Hero 8 avec accessoires|90
+HP EliteDesk 800 G4 mini i5|95
+HP 800 G3 Desktop Mini i5-6500T|60
+Lenovo T480 i7 16Go 512Go|150
+Lenovo T480s|140
+HP 840 G5 i5 8Go|120
+HP 640 G4|90
+Dell Optiplex 3060 micro i5|90
+Dell OptiPlex 7060 MFF 16 Go|110
+Kindle Paperwhite 11e génération|55
+Liseuse Amazon Kindle Paperwhite 2021|60
+Trottinette électrique Xiaomi M365|120
+Trottinette Xiaomi Pro 2 batterie HS|80
+AirPods Pro 2 USB-C|75
+Apple AirPods Pro|60
+Manette Xbox Elite Series 2|60
+Lenovo ThinkPad T480 i5 8 Go 256 SSD|90
+ThinkPad T14 gen 1 ryzen 5|170
+Dell Latitude 7490|110
+Latitude E7470 sans disque|50
+Dell 7490 i5 8 Go|100
+Lenovo ThinkCentre M920q i5-8500T|75
+Lenovo M720q tiny|55
+Mac mini 2014 i5|60
+MacBook Air 2017|90
+Macbook pro 2015 batterie gonflée|80
+Acer Aspire 5 i5|100
+Asus Vivobook 15 charnière cassée|60
+TV Samsung 55 pouces plus d'image|40
+TV LG OLED 55 trait vertical|120
+Écran PC Dell 27 pouces|80
+Moniteur gamer 144Hz MSI|90
+Dyson V10 batterie HS|40
+Aspirateur Dyson V8 Absolute|60
+Roborock S7|80
+Enceinte Sonos One|70
+Bose SoundLink Mini 2|45
+Perceuse Makita DHP484 sans batterie|50
+Dewalt DCD796 machine nue|60
+Raspberry Pi 4 4 Go|35
+Surface Pro 7 i5|140
+PC portable Lenovo ideapad 3|90
+Ordinateur portable HP pavilion ne démarre plus|40

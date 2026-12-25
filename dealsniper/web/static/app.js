@@ -1531,6 +1531,7 @@ async function loadSettings() {
   $("#g-home").value = l.home || "";
   $("#g-overseas").checked = l.exclude_overseas !== false;
   $("#g-uncat").checked = f.drop_uncategorized !== false;
+  $("#g-accessories").checked = f.drop_accessories !== false;
   $("#g-noprice").checked = f.keep_unknown_price !== false;
 
   $("#n-min").value = n.min_score ?? 7;
@@ -1805,7 +1806,8 @@ function collectSettings() {
       desirable_brands: getTags("#g-brands"),
                buyer_ad_keywords: getTags("#g-buyer"), min_price: $("#g-minprice").value,
                sold_title_keywords: getTags("#g-sold-title"), sold_phrases: getTags("#g-sold-desc"),
-               drop_uncategorized: $("#g-uncat").checked, keep_unknown_price: $("#g-noprice").checked },
+               drop_uncategorized: $("#g-uncat").checked, drop_accessories: $("#g-accessories").checked,
+               keep_unknown_price: $("#g-noprice").checked },
     location: { france_only: $("#g-france").checked, exclude_overseas: $("#g-overseas").checked, home: $("#g-home").value },
     notifier: { enabled: $("#n-enabled").checked, min_score: $("#n-min").value, instant_min_score: $("#n-instant").value,
                 watch_score: $("#n-watch-on").checked ? $("#n-watch").value : "",
