@@ -106,6 +106,70 @@ def _combined_pattern(keywords: tuple[str, ...]) -> re.Pattern[str] | None:
     return re.compile(_BEFORE + "(?:" + "|".join(f"(?:{c})" for c in cores) + ")" + _AFTER) if cores else None
 
 
+def keyword_spans(text_normalized: str, keyword: str) -> list[tuple[int, int]]:
+    """Positions (début, fin) de chaque occurrence d'un mot-clé dans un texte normalisé."""
+    pattern = _keyword_pattern(keyword)
+    return [m.span() for m in pattern.finditer(text_normalized)] if pattern else []
+
+
+# ---------- Négations : « aucune trace d'oxydation » n'est pas une annonce oxydée ----------
+
+_CLAUSE_RE = re.compile(r"[,.;!?|()\[\]\n]|\s[-–—•/]\s|(?<![a-z0-9])(?:mais|sauf|hormis|excepte|puis|car)(?![a-z0-9])")
+_TOKEN_RE = re.compile(r"[a-z0-9]+'?")
+_NEGATORS = {"aucun", "aucune", "aucuns", "aucunes", "jamais", "non", "sans", "ni", "rien", "zero", "0", "pas", "plus",
+             "nul", "nulle"}
+# Mots qui peuvent se glisser entre la négation et le mot-clé : « aucune trace visible d'oxydation »,
+# « n'a jamais été volé », « pas de souci ni de panne ».
+_FILLERS = {"de", "d'", "du", "des", "la", "le", "les", "l'", "un", "une", "a", "au", "aucun", "aucune", "moindre",
+            "trace", "traces", "signe", "signes", "marque", "marques", "probleme", "problemes", "souci", "soucis",
+            "presence", "risque", "ete", "est", "etait", "etre", "encore", "visible", "visibles", "autre", "autres",
+            "petit", "petite", "gros", "grosse", "eu", "connu", "subi", "tombe", "tombee", "quelconque", "defaut",
+            "defauts", "apparent", "apparente", "particulier", "code", "en", "et", "ou", "ni", "rien", "pas", "jamais"}
+_AUXILIARIES = {"est", "etait", "a", "ai", "ont", "sont", "suis", "avait", "fut", "sera"}
+# « Mot de passe BIOS supprimé », « Volé : non », « écran cassé remplacé » : corrigé ou nié juste après.
+_UNDONE_AFTER = re.compile(
+    r"^\s*[:=(-]?\s*(?:(?:non|aucune?|no)\s*(?=$|[,.;!?|)])|(?:a ete |ete |est |maintenant |deja |vient d'etre )?"
+    r"(?:supprime|retire|enleve|efface|desactive|inactif|inactive|absent|off|leve|debloque|repare|change|remplace|"
+    r"resolu|corrige)(?:e|s|es)?(?![a-z0-9]))")
+
+
+def _negated(text: str, start: int, end: int) -> bool:
+    """Vrai si l'occurrence text[start:end] est niée dans sa propre phrase (« pas de », « aucun », « jamais »…)."""
+    if _UNDONE_AFTER.match(text[end:end + 40]):
+        return True
+    before = text[max(0, start - 90):start]
+    cuts = [m.end() for m in _CLAUSE_RE.finditer(before)]
+    tokens = _TOKEN_RE.findall(before[cuts[-1] if cuts else 0:])
+    if tokens and tokens[-1] in ("le", "du", "son") and text.startswith(("mot de passe", "code"), start):
+        return False  # « je n'ai pas LE mot de passe BIOS » : verrouillé ; « pas DE mot de passe » : libre
+    linked = False  # « de / d' » entre la négation et le mot : « pas d'oxydation »
+    for i in range(len(tokens) - 1, max(-1, len(tokens) - 9), -1):
+        token = tokens[i]
+        earlier = tokens[max(0, i - 3):i]
+        if token == "plus":  # « n'est plus bloqué », mais « plus de 2 ans, écran cassé »
+            return any(t in ("n'", "ne") for t in earlier)
+        if token == "pas" and not linked and earlier and earlier[-1] not in _AUXILIARIES \
+                and any(t in ("n'", "ne") for t in earlier):
+            return False  # « ne s'allume pas oxydé » : « pas » porte sur le verbe, pas sur le mot-clé
+        if token in _NEGATORS:
+            return True
+        if token not in _FILLERS:
+            return False
+        linked = linked or token in ("de", "d'", "du", "des")
+    return False
+
+
+def affirmed_keyword(text_normalized: str, keywords: list[str] | tuple[str, ...] | None) -> str | None:
+    """Comme `first_keyword`, sans compter les mentions niées : « aucune trace d'oxydation », « non volé »,
+    « fonctionne sans problème », « mot de passe BIOS supprimé ». Une seule mention affirmée suffit."""
+    if first_keyword(text_normalized, keywords) is None:
+        return None  # cas courant : aucun mot présent
+    for kw in keywords or ():
+        if any(not _negated(text_normalized, start, end) for start, end in keyword_spans(text_normalized, kw)):
+            return kw
+    return None
+
+
 def truncate(text: str, max_chars: int) -> str:
     """Tronque sur une frontière de mot et ajoute « … »."""
     if len(text) <= max_chars:

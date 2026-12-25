@@ -22,7 +22,10 @@ _SHIPPING_RES = (
     # "4,99 € de livraison" (mais pas "40 € Livraison 5 €")
     re.compile(_AMOUNT + r"\s*(?:€|eur)\s*de\s+(?:livraison|frais de port|port)\b", re.IGNORECASE),
 )
-_FOREIGN_CURRENCY_RE = re.compile(r"(£|us\s?\$|\$\s?\d|\d\s?\$|\busd\b|\bgbp\b|\bchf\b|\bcad\b)", re.IGNORECASE)
+# Le code d'une devise ne compte qu'à côté d'un montant : « logiciel CAD 3D » n'est pas un prix canadien.
+_FOREIGN_CURRENCY_RE = re.compile(
+    r"(£|us\s?\$|\$\s?\d|\d\s?\$|\d\s?(?:usd|gbp|chf|cad)\b|\b(?:usd|gbp|chf|cad)\s?\d+(?:[.,]\d+)?(?![a-z\d]))",
+    re.IGNORECASE)
 
 
 def parse_amount(raw: str) -> float | None:

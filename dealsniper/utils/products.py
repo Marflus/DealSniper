@@ -120,3 +120,20 @@ def matches_query(text: str, words: list[str]) -> bool:
 
     needed = 1 if len(words) < 3 else -(-len(words) // 2)
     return sum(found(w) for w in words) >= needed
+
+
+def query_alternatives(query: str) -> list[list[str]]:
+    """Mots de chaque variante d'une recherche ; la syntaxe eBay « thinkpad (t480,t490) » en donne deux."""
+    group = re.search(r"\(([^)]*)\)", query)
+    if not group:
+        return [words] if (words := query_words(query)) else []
+    rest = query[:group.start()] + " " + query[group.end():]
+    found = [query_words(f"{rest} {choice}") for choice in group.group(1).split(",") if choice.strip()]
+    return [words for words in found if words]
+
+
+def matches_all(text: str, words: list[str]) -> bool:
+    """Vrai si tous les mots de la recherche sont dans le texte (début de mot : « t480 » trouve « t480s »)."""
+    tokens = [t for t in (w.strip("'-") for w in _WORD_RE.findall(normalize(text))) if t]
+    tokens += [a + b for a, b in zip(tokens, tokens[1:], strict=False)]
+    return bool(words) and all(any(t.startswith(w) for t in tokens) for w in words)
