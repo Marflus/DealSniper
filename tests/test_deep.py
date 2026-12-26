@@ -31,6 +31,24 @@ def test_max_buy_uses_typical_resale():
     assert refresh(old, piece=10)["prix_achat_max"] == 38  # 80 × 0,9 − 10 − 24 (30 % de 80)
 
 
+def test_message_never_offers_more_than_the_price_or_your_maximum():
+    """Annonce à 45 €, achat max 110 € : l'IA proposait 86 € au vendeur, 41 € de plus que son prix."""
+    from dealsniper.deep import sanitize
+
+    def message(price, text):
+        ad = Ad(title="ThinkCentre M920q", url="https://www.ebay.fr/itm/1", source="ebay", price=price, shipping=0)
+        return sanitize({"revente_typique": 160, "message_negociation": text}, ad)["message_negociation"]
+
+    assert "€" not in message(45, "Bonjour, seriez-vous d'accord pour 86 € ?")  # simple prise de contact
+    assert "96 €" in message(130, "Bonjour, 120 euros vous conviendraient ?")  # au-dessus de l'achat max
+    kept = "Bonjour, votre annonce à 130 € m'intéresse : 95 € vous iraient ?"
+    assert message(130, kept) == kept
+    deep = {"revente_typique": 160, "message_negociation": kept}
+    ad = {"title": "ThinkCentre M920q", "url": "https://www.ebay.fr/itm/1", "source": "ebay", "shipping": 0}
+    assert refresh(deep, ad={**ad, "price": 130})["message_negociation"] == kept
+    assert "€" not in refresh(deep, ad={**ad, "price": 80})["message_negociation"]  # prix baissé sous la proposition
+
+
 def test_empty_or_refused_analysis_is_not_saved_but_charged(client, monkeypatch):
     import pytest
 

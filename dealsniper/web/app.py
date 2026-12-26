@@ -472,14 +472,16 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
 
     def with_verdict(record: dict[str, Any]) -> dict[str, Any]:
         """Analyse d'un lien : coût réel et verdict au même barème que les annonces suivies."""
+        from ..deep import refresh
+
         try:
             config = current_config()
         except Exception:  # config.yaml illisible : barème par défaut
             config = None
         ad = record.get("ad") or {}
-        cost = cost_of(ad, config)
-        return {**record, "ad": {**ad, "cost": cost.as_dict() if cost else None},
-                "rank": rank_item({**ad, "market_deep": record.get("result")}, config)}
+        cost, result = cost_of(ad, config), refresh(record.get("result") or {}, ad=ad, config=config)
+        return {**record, "ad": {**ad, "cost": cost.as_dict() if cost else None}, "result": result,
+                "rank": rank_item({**ad, "market_deep": result}, config)}
 
     def price_key(ad: dict[str, Any]) -> str | None:
         """Clé sous laquelle les prix comparables à cette annonce sont enregistrés ; None pour un lot."""

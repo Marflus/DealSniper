@@ -40,6 +40,26 @@ def test_verdict_follows_the_max_price(price, verdict):
     assert low <= result["index"] <= high
 
 
+def test_a_fault_the_ai_missed_is_to_check():
+    """L'IA lit vite : notée « rien à réparer » alors que le titre dit HS, l'annonce n'est plus « à acheter »."""
+    fine, broken = rank(price=80), rank(price=80, title="ThinkPad T480 HS")
+    bare = rank(price=80, title="ThinkPad T480 sans SSD")
+    assert broken["verdict"] == "verifier" and broken["check"] == "panne citée dans l'annonce"
+    assert "rien à réparer" in fine["plus"] and "rien à réparer" not in broken["plus"]
+    assert bare["check"] == "annoncé incomplet" and fine["expected"] > bare["expected"] > broken["expected"]
+    seen = {"type_affaire": "reparation", "panne_probable": "batterie", "facilite_reparation": 9}
+    assert rank(price=80, title="ThinkPad T480 batterie HS", analysis=seen)["verdict"] == "acheter"  # déjà comptée
+    deep = {"confiance": "élevée", "revente_typique": 200}
+    assert rank(price=80, title="ThinkPad T480 HS", market_deep=deep)["verdict"] == "acheter"  # annonce lue en entier
+
+
+def test_a_locked_device_or_a_swap_is_never_a_blind_buy():
+    locked = rank(price=80, description="Très bon état mais je n'ai plus le mot de passe.")
+    swap = rank(price=80, title="Échange ThinkPad T480 contre PS4")
+    assert (locked["verdict"], locked["check"]) == ("verifier", "appareil peut-être verrouillé")
+    assert (swap["verdict"], swap["check"]) == ("verifier", "échange demandé")
+
+
 def test_better_price_always_ranks_higher():
     orders = [rank(price=p)["order"] for p in range(60, 200, 5)]  # en dessous, le prix devient trop beau
     assert orders == sorted(orders, reverse=True) and len(set(orders)) == len(orders)  # aucune égalité

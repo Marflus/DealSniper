@@ -43,6 +43,9 @@ les décisions en attente et les limites à respecter. Pour le détail technique
   l'affichage (`analyzer.revalue`). L'IA ne décide seule que sans cote ni repère.
 - **Jeux, pièces, accessoires seuls** (`utils/products.py`, réglage `filters.drop_accessories`) : écartés sans IA, sauf si
   une recherche les vise ou si leur prix est celui de l'appareil. Titres d'essai dans `tests/titres/`.
+- **Contrôle de l'IA par le texte** (`market.stated_flaw`, `filters.catch_in_text`) : « HS », « sans SSD », « code
+  oublié », « échange contre » dans une annonce que l'IA dit saine la font passer « à vérifier ». Tournures dans
+  `tests/test_reading.py`.
 - Règles changées : augmenter `filters.RULES_VERSION` (les écartées sont réexaminées une fois) et `market.INDEX_VERSION`
   (les prix vus sont réindexés une fois).
 - **Annonces écartées** : réexaminées gratuitement si les critères changent (`filters.criteria_id`), si le prix baisse ou

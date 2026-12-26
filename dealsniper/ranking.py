@@ -22,14 +22,15 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
+from functools import lru_cache
 from textwrap import shorten
 from typing import Any
 
 from .analyzer import typical_of
 from .catalog import known_model, spec_bonus
 from .costs import NEGOTIABLE, cost_of, max_buy, net_margin, offer_for, price_ratio
-from .filters import BRAND_SIGNAL, SHIP_UNKNOWN
-from .market import is_working
+from .filters import BRAND_SIGNAL, SHIP_UNKNOWN, catch_in_text
+from .market import is_working, stated_flaw
 from .models import SHIPPING_SITES, UNKNOWN_SHIPPING_SITES, Ad
 from .prospect import COPY_ALERT, FRAGILE, SOLID, UNKNOWN_FAULT_RE, copy_risk, curve, prospect, trip_cost, trust_of
 from .reference import reference_price
@@ -51,6 +52,15 @@ WORN_RE = re.compile(r"(?i)\bétat\s*:\s*satisfaisant")  # état choisi par le v
 CONFIRM = "valeur à confirmer"
 
 Reason = tuple[float, str]
+# L'annonce avoue un défaut que l'IA n'a pas vu : le bénéfice espéré compte une panne inconnue, ou une pièce à racheter.
+_UNSEEN_FAULT = {"type_affaire": "reparation", "panne_probable": ""}
+_INCOMPLETE = {"type_affaire": "reparation", "panne_probable": "pièce manquante", "facilite_reparation": 8}
+
+
+@lru_cache(maxsize=8192)  # relu à chaque affichage de la liste
+def _in_the_text(title: str, description: str) -> tuple[str | None, str | None]:
+    """(défaut avoué, obstacle à l'achat) d'après les mots de l'annonce : contrôle de l'IA, qui lit vite."""
+    return stated_flaw(title, description), catch_in_text(title, description)
 
 
 def _hours_since(stamp: Any, now: datetime) -> float | None:
@@ -126,11 +136,17 @@ def rank_item(item: Mapping[str, Any], config: dict[str, Any] | None = None,
         (good if points > 0 else bad).append((points, text))
 
     checks: list[str] = []  # ce qui empêche de dire « à acheter » les yeux fermés
+    flaw = catch = None
+    if analysis and not deep and not accessory:  # l'analyse approfondie, elle, lit tout
+        flaw, catch = _in_the_text(title, str(item.get("description") or ""))
+        if analysis.get("type_affaire") == "reparation":
+            flaw = None  # déjà compté par l'IA
+    diagnosis = analysis if flaw is None else _INCOMPLETE if "incomplet" in flaw else _UNSEEN_FAULT
     hope, unsure = None, False
     if ratio is not None and typical and cost:
         price = float(item["price"])
         trust = trust_of(market, deep, reference)
-        hope = prospect(title, price, cost.total, typical, piece, trust, analysis, limit=limit, auction=auction,
+        hope = prospect(title, price, cost.total, typical, piece, trust, diagnosis, limit=limit, auction=auction,
                         protected=_protected(source), suspect=not accessory and checked != "faible",
                         trip=0.0 if _delivered(item, source) else trip_cost(item.get("distance_km")))
         points = curve(GAIN, hope.gain) + curve(RETURN, hope.share)
@@ -151,7 +167,15 @@ def rank_item(item: Mapping[str, Any], config: dict[str, Any] | None = None,
         add(-9, "prix à demander" if cost is None else "valeur inconnue")
 
     points += _risks(item, analysis, deep, source, auction, cost.total if cost else None, typical, add, checks)
-    _repair(analysis, add, checks)
+    if flaw:
+        add(-10, flaw)
+        checks.append(flaw)
+    else:
+        _repair(analysis, add, checks)
+    if catch:
+        points -= 8
+        add(-12, catch)
+        checks.insert(0, catch)
     points += _trust(analysis, market, deep, reference, str(item.get("description") or ""), add, checks)
     points += _sale(analysis, add) + _delivery(item, source, add) + _moment(item, now, add)
     if unsure:

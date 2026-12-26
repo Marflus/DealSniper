@@ -170,6 +170,12 @@ def affirmed_keyword(text_normalized: str, keywords: list[str] | tuple[str, ...]
     return None
 
 
+def affirmed_match(text_normalized: str, pattern: re.Pattern[str]) -> str | None:
+    """Premier passage qui répond à l'expression sans être nié (mêmes règles qu'`affirmed_keyword`), ou None."""
+    return next((m.group().strip() for m in pattern.finditer(text_normalized)
+                 if not _negated(text_normalized, m.start(), m.end())), None)
+
+
 def truncate(text: str, max_chars: int) -> str:
     """Tronque sur une frontière de mot et ajoute « … »."""
     if len(text) <= max_chars:

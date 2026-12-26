@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 import logging
+import re
 from typing import Any
 
 from .analyzer import DEFAULT_PRICING, _parse_json
@@ -192,6 +193,18 @@ def build_negotiation_message(ad: Ad, offer: float | None = None) -> str:
     )
 
 
+_AMOUNT_RE = re.compile(r"(\d[\d \u202f\u00a0]*)(?:[.,]\d{1,2})?\s*(?:€|euros?\b)", re.IGNORECASE)
+
+
+def _overbids(message: str, asked: float | None, offer: float | None) -> bool:
+    """Le message propose-t-il plus que le prix demandé, ou nettement plus que votre maximum ?"""
+    amounts = [float(re.sub(r"\D", "", amount)) for amount in _AMOUNT_RE.findall(message)]
+    if not amounts:
+        return False
+    proposed = min(amounts)  # il peut aussi rappeler le prix affiché
+    return (asked is not None and proposed > asked) or (offer is not None and 0 < 1.05 * offer < proposed)
+
+
 def sanitize(raw: dict[str, Any], ad: Ad, config: dict[str, Any] | None = None) -> dict[str, Any]:
     """Normalise la réponse et calcule un prix d'achat maximum conseillé (en Python)."""
     low = _clamp(raw.get("revente_basse"))
@@ -205,6 +218,8 @@ def sanitize(raw: dict[str, Any], ad: Ad, config: dict[str, Any] | None = None) 
     limit = max_buy(typical, piece)
     offer = offer_for(limit, ad.shipping, ad.source, config)
     message = str(raw.get("message_negociation") or "").strip()[:500]
+    if not message or _overbids(message, ad.price, offer):  # l'IA calcule mal, ou n'a rien écrit
+        message = build_negotiation_message(ad, offer)
     return {
         "revente_basse": low, "revente_typique": typical, "revente_haute": high,
         "confiance": confiance, "sources": sources, "ventes": _sales(raw.get("ventes")),
@@ -212,7 +227,7 @@ def sanitize(raw: dict[str, Any], ad: Ad, config: dict[str, Any] | None = None) 
         "prix_achat_max": limit,  # coût total à ne pas dépasser (port et frais compris)…
         "offre_max": offer,       # … soit ce prix d'article à proposer au vendeur
         "marge_visee": target_profit(typical),
-        "message_negociation": message or build_negotiation_message(ad, offer),  # repli sans IA
+        "message_negociation": message,
         "photo": _photo(raw.get("photo")),
     }
 
@@ -256,7 +271,9 @@ def refresh(deep: dict[str, Any], piece: float = 0.0, ad: dict[str, Any] | None 
     limit = max_buy(typical, piece)
     out = {**deep, "prix_achat_max": limit, "marge_visee": target_profit(typical)}
     if ad:
-        out["offre_max"] = offer_for(limit, ad.get("shipping"), str(ad.get("source") or ""), config)
+        offer = out["offre_max"] = offer_for(limit, ad.get("shipping"), str(ad.get("source") or ""), config)
+        if _overbids(str(deep.get("message_negociation") or ""), ad.get("price"), offer):  # le prix a baissé depuis
+            out["message_negociation"] = build_negotiation_message(Ad.from_dict(ad), offer)
     return out
 
 

@@ -109,7 +109,7 @@ Gardez la fenêtre noire ouverte tant que vous utilisez l'interface : la fermer 
 | **Achats** | vos achats (ajoutés depuis une annonce ou à la main) : prix payé, réparation, prix de revente réel, **temps passé**. Bénéfice, rentabilité, **rentabilité horaire (€/h)**, stock. Dès 3 ventes, Deal Sniper compare vos ventes réelles à ses estimations et ajuste sa prudence tout seul ; chaque vente réelle enrichit aussi la cote du modèle. **Suivi fiscal** : ventes et chiffre d'affaires de l'année, proximité des seuils de déclaration (indicatif). |
 | **Recherches** | ce que chaque site cherche. La carte **🌐 Tous les sites** contient les recherches communes, lancées partout ; chaque site peut en ajouter. |
 | **Catégories** | familles d'objets (PC portables, mini-PC, Dyson…) : mots-clés du titre, budget maximum, exclusions, signaux positifs. Une annonce qui ne correspond ni à une catégorie, ni à une de vos recherches est écartée gratuitement ; trouvée par une recherche seule, elle prend le nom et le prix max de cette recherche. |
-| **Filtres** | mots interdits, signaux « bonne affaire », **marques recherchées** (qualité reconnue, cote stable : annonce priorisée et mieux notée), déjà vendue / réservée, annonces d'acheteurs, **jeux, pièces et accessoires vendus seuls** (« Coque iPhone », « Zelda Switch » : écartés gratuitement, sauf si une recherche les vise ; « MacBook clavier HS » ou « Switch sans joy-con » restent des appareils). |
+| **Filtres** | mots interdits, signaux « bonne affaire », **marques recherchées** (qualité reconnue, cote stable : annonce priorisée et mieux notée), déjà vendue / réservée, annonces d'acheteurs, réparations et locations, **appareils verrouillés** (iCloud, compte Google, BIOS : toutes les tournures, tant qu'un de vos mots interdits en parle), **jeux, pièces et accessoires vendus seuls** (« Coque iPhone », « Zelda Switch » : écartés gratuitement, sauf si une recherche les vise ; « MacBook clavier HS » ou « Switch sans joy-con » restent des appareils). |
 | **Réglages** | menu à gauche : Notifications (seuil + **message immédiat** pour les pépites, le reste en récap groupé), **Veille** (modèles précis repérés en priorité), Budget IA (**mode sans IA** possible), Localisation et prix, Fonctionnement (dont **💾 sauvegarde / restauration** en ZIP de la base et de `config.yaml`, jamais `.env`), Installation (clés `.env`), Apparence. |
 
 Tout est enregistré dans votre `config.yaml` (bouton **Enregistrer** ou **Ctrl+S**) et appliqué au passage suivant.
@@ -125,7 +125,7 @@ notifications :
 | Verdict | Quand |
 |---|---|
 | **À acheter** | au prix affiché, la marge visée est là et rien d'inquiétant |
-| **À vérifier** | bon prix, mais un point est à contrôler d'abord : panne inconnue, prix trop beau, contrefaçon possible, valeur à confirmer, enchère, vendeur mal noté… |
+| **À vérifier** | bon prix, mais un point est à contrôler d'abord : panne inconnue, prix trop beau, contrefaçon possible, valeur à confirmer, enchère, vendeur mal noté, texte qui parle d'une panne ou d'un code perdu que l'IA n'a pas relevé… |
 | **À négocier** | jusqu'à 25 % trop cher : le prix à proposer est donné |
 | **À passer** | trop cher même en négociant |
 

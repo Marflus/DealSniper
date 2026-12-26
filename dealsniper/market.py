@@ -78,6 +78,11 @@ BROKEN = ("hs", "h.s", "hors service", "panne", "en panne", "pour piece", "pour 
           "pour bricoleur", "ecran noir", "trait vertical", "traits verticaux", "ligne verticale", "lignes verticales",
           "trait sur l'ecran", "lignes sur l'ecran", "pixels morts", "bande noire", "vendu en l'etat",
           "vendue en l'etat")
+UNTESTED = ("non teste", "pas teste", "vendu en l'etat", "vendue en l'etat")
+# Dans une description, les mots trop courants ne prouvent rien : « vendu car problème de place », « magasin de pièces
+# détachées », « prix bloqué ».
+CLEAR_FAULTS = tuple(kw for kw in BROKEN if kw not in {"probleme", "bug", "bloque", "bloquee", "reparer",
+                                                       "pieces detachees"})
 # « Sans batterie » : un ordinateur ou un aspirateur incomplet, mais l'état normal d'un outil vendu nu.
 _BARE_TOOL = re.compile(r"\b(?:makita|dewalt|milwaukee|bosch|ryobi|hikoki|metabo|festool|einhell|perceuse|visseuse|"
                         r"meuleuse|perforateur|scie|ponceuse|machine nue|outil)\b")
@@ -169,9 +174,23 @@ def fingerprint(ad: Ad, brands: list[str]) -> str | None:
 def is_working(text: str) -> bool:
     """Vrai si rien n'indique une panne ou un appareil incomplet (« aucun problème » n'en est pas une)."""
     flat = normalize(text)
-    if affirmed_keyword(flat, BROKEN):
-        return False
-    return "sans batterie" not in flat or _BARE_TOOL.search(flat) is not None
+    return affirmed_keyword(flat, BROKEN) is None and not _lacks_battery(flat)
+
+
+def _lacks_battery(text_normalized: str) -> bool:
+    return "sans batterie" in text_normalized and _BARE_TOOL.search(text_normalized) is None
+
+
+@lru_cache(maxsize=8192)  # relu à chaque affichage de la liste
+def stated_flaw(title: str, description: str = "") -> str | None:
+    """Ce que l'annonce avoue elle-même : panne, appareil incomplet ou non testé. Contrôle l'IA, qui lit vite."""
+    head, told = normalize(title), normalize(description[:400])
+    word = affirmed_keyword(head, BROKEN) or affirmed_keyword(told, CLEAR_FAULTS)
+    if word in UNTESTED:
+        return "non testé, vendu en l'état"
+    if (word or "").startswith(("sans ", "incomplet")) or (word is None and _lacks_battery(f"{head} {told}")):
+        return "annoncé incomplet"
+    return "panne citée dans l'annonce" if word else None
 
 
 def is_the_device(title: str) -> bool:

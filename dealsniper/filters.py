@@ -1,7 +1,8 @@
 """Filtre gratuit (aucun appel à Claude).
 
-Rejette, dans l'ordre : déjà vendue / réservée, annonce d'acheteur, jeu, pièce ou accessoire vendu seul, hors
-catégorie, hors de France, mot-clé exclu, hors budget ou prix suspect, absence de signal si exigé.
+Rejette, dans l'ordre : déjà vendue / réservée, annonce d'acheteur, réparation ou location, jeu, pièce ou accessoire
+vendu seul, hors catégorie, hors de France, mot-clé exclu, appareil verrouillé, hors budget ou prix suspect, absence de
+signal si exigé.
 
 Ce que vous cherchez compte autant que les catégories : une annonce visée par l'une de vos recherches est gardée même
 si aucune catégorie ne la couvre, avec le prix max de cette recherche.
@@ -32,7 +33,7 @@ from .utils.products import (
     query_words,
     same_model,
 )
-from .utils.text import affirmed_keyword, first_keyword, keyword_spans, normalize
+from .utils.text import affirmed_keyword, affirmed_match, first_keyword, keyword_spans, normalize
 
 BRAND_SIGNAL = "marque recherchée :"
 SHIP_UNKNOWN = "livraison à vérifier"  # Facebook avec « livrable obligatoire » : envoi non précisé
@@ -228,6 +229,62 @@ def buyer_ad(title: str, keywords: list[str] | None) -> str | None:
     return first_keyword(_UNACCENTED_RE.sub(" ", normalize(raw)), keywords)
 
 
+# « Réparation iPhone toutes marques », « Location PS5 » : un service, pas un objet à vendre.
+_SERVICE_RE = re.compile(
+    r"(?:(?:je|on) repar(?:e|ons)|reparations?|depannages?|deblocages?|desimlockages?|formatage|(?:je )?loue|"
+    r"locations?|a louer|recuperation (?:de |des )?donnees|installation (?:de )?windows)(?![a-z])"
+    r"|.*(?<![a-z])(?:a louer|en location)(?![a-z])")
+# « Réparation à prévoir », « Réparation ou pièces » : un appareil en panne, bien à vendre.
+_TO_REPAIR_RE = re.compile(
+    r"reparations? (?:a|ou|et|pour|necessaires?|faciles?|simples?|possibles?|legeres?|mineures?|requises?|recentes?|"
+    r"obligatoires?|faites?|effectuees?|urgentes?)(?![a-z])"
+    r"|(?<![a-z])(?:a (?:prevoir|faire|effectuer)|pour pieces?|hs|en panne|cassee?s?|fissuree?s?)(?![a-z])")
+
+
+def service_ad(title: str) -> bool:
+    """Réparation, dépannage ou location proposés : rien à acheter."""
+    text = re.sub(r"[^a-z0-9' ]+", " ", normalize(title)).strip()
+    return _SERVICE_RE.match(text) is not None and _TO_REPAIR_RE.search(text) is None
+
+
+# Compte, BIOS ou gestion d'entreprise encore actifs : sans le vendeur, l'appareil ne vaut que ses pièces.
+# « Bloqué sur le BIOS » n'en est pas un : l'ordinateur ne trouve plus son disque.
+_LOCK = r"(?:bloque|verrouille|lock|locke)(?:e|s|es)?"
+_CLOUD = r"(?:i-? ?cloud|frp|mdm|apple id|compte (?:apple|i-? ?cloud|google|samsung|xiaomi|mi)|google|activation)"
+_BIOS = r"(?:bios|efi|uefi)"
+_SMALL = r"(?:(?:par|avec|le|la|un|du|de|compte|code|mot de passe|est|encore|toujours|reste|{more}) |l'){{0,3}}"
+_JOINED = r"[ (:/,-]+" + _SMALL.format(more="sur|au|a|en|niveau")
+LOCKED_RE = re.compile("(?<![a-z0-9])(?:" + "|".join((
+    _LOCK + _JOINED + _CLOUD, _LOCK + r"[ (:/,-]+" + _SMALL.format(more="protege") + _BIOS,
+    f"(?:{_CLOUD}|{_BIOS})" + _JOINED + _LOCK)) + ")(?![a-z0-9])")
+# Mot de passe perdu : grave sur un téléphone, une tablette ou un Mac, sans conséquence pour une session Windows.
+_CODE_LOST_RE = re.compile(
+    r"(?<![a-z])(?:(?:mot de passe|code)(?: (?:pin|i-?cloud|apple|google|de (?:verrouillage|deverrouillage)))?"
+    r"(?: (?:est|a ete))? (?:oublie|perdu|inconnu)|(?:oublie|perdu|(?:ai|a|avons|connais|connait) (?:pas|plus)|sans) "
+    r"(?:le|mon|son) (?:mot de passe|code))(?! (?:de (?:la )?)?(?:windows|session|wi-?fi|bluetooth))(?![a-z])")
+# « Échange T480 contre PS4 », « échange uniquement » ; « échange possible » reste une vente.
+_SWAP_RE = re.compile(r"^(?:j'|je )?echanges?(?! (?:possible|accepte|envisageable|ou|et))(?![a-z])"
+                      r"|(?<![a-z])(?:echanges?|troc) (?:contre|uniquement|seulement)(?![a-z])")
+
+
+def locked(text_normalized: str) -> bool:
+    """L'annonce dit-elle que l'appareil est verrouillé (« bloqué iCloud », « BIOS toujours verrouillé ») ?"""
+    return affirmed_match(text_normalized, LOCKED_RE) is not None
+
+
+def _refuses_locked(keywords: list[str]) -> bool:
+    """Vos mots exclus citent-ils un verrouillage ? Alors toutes ses tournures comptent, pas seulement les vôtres."""
+    return any(re.search(r"icloud|bios|frp|google", normalize(kw)) for kw in keywords)
+
+
+def catch_in_text(title: str, description: str) -> str | None:
+    """Ce qui empêche un achat simple et que le texte annonce : appareil verrouillé, échange demandé."""
+    text = normalize(f"{title} {description[:800]}")
+    if locked(text) or affirmed_match(text, _CODE_LOST_RE):
+        return "appareil peut-être verrouillé"
+    return "échange demandé" if _SWAP_RE.search(normalize(title)) else None
+
+
 # Tournures inoffensives qui contiennent un mot exclu : « vole très bien » (drone), « verre trempé fissuré »
 # (seule la protection est abîmée), « impact écologique ».
 _HARMLESS_RE = re.compile(
@@ -266,6 +323,8 @@ def check(ad: Ad, config: dict[str, Any]) -> str | None:
     kw = buyer_ad(ad.title, filters.get("buyer_ad_keywords"))
     if kw:
         return f"annonce d'acheteur ({kw})"
+    if service_ad(ad.title):
+        return "réparation ou location, pas un objet à vendre"
     kind = accessory_of(ad, config, search)
     if kind:  # dit à l'IA de ne pas estimer le prix de l'appareil cité dans le titre
         ad.signals = [f"{kind} ({NOT_THE_DEVICE[kind]})"]
@@ -284,9 +343,12 @@ def check(ad: Ad, config: dict[str, Any]) -> str | None:
     title_n = normalize(ad.title)
     full_n = f"{title_n} {normalize(ad.description)}"
 
-    kw = exclusion_problem(full_n, (filters.get("global_exclude_keywords") or []) + (cat.get("exclude_keywords") or []))
+    excluded = (filters.get("global_exclude_keywords") or []) + (cat.get("exclude_keywords") or [])
+    kw = exclusion_problem(full_n, excluded)
     if kw:
         return f"mot-clé exclu : {kw}"
+    if _refuses_locked(excluded) and locked(full_n):
+        return "appareil verrouillé (compte ou BIOS)"
 
     # Critères éliminatoires choisis avant une recherche (livraison, type de vendeur, prix max absolu).
     ship_unknown = False

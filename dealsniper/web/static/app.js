@@ -2313,7 +2313,7 @@ function linkReport(rec, open = true) {
           ${listBlock("À vérifier en main propre", d.a_verifier, "check")}
           ${listBlock("À demander au vendeur", d.questions)}</div>
       </div>
-      ${d.message_negociation ? negotiationBox(rec.id, d.message_negociation, rec.rank?.offer, ad.price) : ""}
+      ${d.message_negociation && d.arnaque?.niveau !== "élevé" ? negotiationBox(rec.id, d.message_negociation, rec.rank?.offer, ad.price) : ""}
       <div class="lr-foot"><span class="muted small">Analysé par ${esc(d.model || "Claude")}${d.photos_analysees ? ` · ${d.photos_analysees} photo(s) examinée(s)` : ""}</span>
         <button type="button" class="lr-forget" data-lr-forget>Supprimer cette analyse</button></div>
     </div>
