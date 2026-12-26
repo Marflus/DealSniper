@@ -530,7 +530,7 @@ function siteLine(ad) {
 function quoteCells(m) {
   if (!m) return ["Cote du marché", ""];
   const seen = `${m.count} ${m.source === "ebay" ? "occasions eBay" : "annonces"}`;
-  if (m.high) return ["Annonces semblables", `${euros(m.low)} à ${euros(m.high)} <span class="muted">(${seen} de la même recherche)</span>`];
+  if (m.high) return [`Semblables (${m.count})`, `${euros(m.low)} à ${euros(m.high)}`];
   const note = m.truncated ? ", sous-estimée : vos recherches ont un prix max" : m.completed ? " et prix de référence" : "";
   return ["Cote du marché", `${euros(m.median)} <span class="muted">(${seen}${note})</span>`];
 }
@@ -620,9 +620,6 @@ function verdictBlock(r, withReasons = true, scam = false) {
 }
 
 // ---------- Détails d'une annonce (bouton « i ») ----------
-const faultText = (a) => (!a.panne_probable ? "" : a.panne_probable.toLowerCase() === "aucune"
-  ? "Aucune — revente en l'état" : a.panne_probable);
-
 // Vendeur : ce que le site fournit (eBay : note + évaluations ; leboncoin : nom + particulier / pro).
 function sellerRows(seller, row) {
   const s = seller || {};
@@ -679,7 +676,7 @@ function showDetails(uid) {
         ${ad.status === "rejected" ? `<p class="reason">Écartée par vos filtres : ${esc(ad.reason || "")}</p>` : verdictBlock(ad.rank)}
         <div class="d-cards">
           ${card("Estimation", `
-            ${row("Panne probable", esc(faultText(a)))}
+            ${row("Panne probable", esc(a.panne_probable || ""))}
             ${row("Pièce estimée", a.cout_piece_estime ? euros(a.cout_piece_estime) : "")}
             ${row(...quoteCells(ad.market))}
             ${row("Avis brut de l'IA", a.valeur_revente_ia != null ? euros(a.valeur_revente_ia) : "")}
