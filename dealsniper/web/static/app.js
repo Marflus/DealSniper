@@ -681,7 +681,7 @@ function showDetails(uid) {
             ${row(...quoteCells(ad.market))}
             ${row("Avis brut de l'IA", a.valeur_revente_ia != null ? euros(a.valeur_revente_ia) : "")}
             ${ad.price_drop ? row("Baisse de prix", `${euros(ad.price_drop.from)} → ${euros(ad.price_drop.to)}`) : ""}
-            ${row("Signaux", esc((ad.signals || []).join(", ")))}`)}
+            ${row("Signaux", esc((ad.signals || []).filter((s) => !s.startsWith("marque recherchée")).join(", ")))}`)}
           ${card("Annonce", `
             ${row("Ville", esc(cleanPlace(ad.location)) + (ad.distance_km != null ? ` <span class="muted">· ${ad.distance_km} km</span>` : ""))}
             ${row("Remise", delivery(ad).label)}
