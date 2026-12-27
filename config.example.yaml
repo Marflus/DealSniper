@@ -314,3 +314,10 @@ notifier:
 # -----------------------------------------------------------------------------
 storage:
   seen_retention_days: 90     # durée de mémoire des annonces déjà vues
+
+# -----------------------------------------------------------------------------
+#  Passage automatique (tant que l'interface est ouverte : start_ui.bat)
+# -----------------------------------------------------------------------------
+schedule:
+  every_minutes: null   # null = jamais ; 120 = toutes les 2 h (60 au plus souvent). Plus c'est fréquent, plus un site
+                        # risque de vous bloquer. Se règle aussi dans l'interface : Réglages → Fonctionnement

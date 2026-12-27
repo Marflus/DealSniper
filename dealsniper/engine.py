@@ -12,10 +12,13 @@ import logging
 import random
 import signal
 import threading
+import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from . import analyzer, filters, notifier, ranking
+import httpx
+
+from . import analyzer, backup, filters, notifier, ranking
 from . import progress as progress_module
 from . import watch as watchlist_match
 from .config import data_dir, load_config
@@ -29,6 +32,7 @@ from .purchases import calibrated_config
 from .runlock import run_lock
 from .sites import Site, load_sites
 from .sites import skipped as skipped_sites
+from .sites.base import SiteProblem
 
 SITE_LABELS = {"ebay": "eBay", "leboncoin": "Leboncoin", "vinted": "Vinted", "facebook": "Facebook"}
 
@@ -48,6 +52,23 @@ def missing_browser_hint(exc: Exception) -> str | None:
         return None
     tool = "patchright" if "patchright" in text else "playwright"
     return f"navigateur manquant : lancez « .venv\\Scripts\\python -m {tool} install chromium »"
+
+
+def plain_reason(exc: Exception) -> str | None:
+    """Panne connue, dite simplement (à l'écran, sans pile d'appels) ; None si elle est inattendue."""
+    if isinstance(exc, SiteProblem):
+        return str(exc)
+    if isinstance(exc, httpx.TransportError):
+        return "pas de réponse du site : vérifiez la connexion"
+    text = str(exc).lower()
+    if "existing browser session" in text or "profile appears to be in use" in text:
+        return "la fenêtre de navigateur de ce site est restée ouverte : fermez-la"
+    return missing_browser_hint(exc)
+
+
+def full_pass(config: dict[str, Any]) -> bool:
+    """Passage complet (toutes les recherches), et non une recherche ponctuelle ou enregistrée."""
+    return not config["filters"].get("query_groups")
 
 
 class RunCancelled(Exception):
@@ -118,6 +139,7 @@ class Engine:
                 raise RunCancelled  # arrêt demandé : on n'attend pas la fin des recherches de ce site
 
         site.on_progress = on_search
+        site.start()
         try:
             listed = await site.list_recent(self.http)
         except RunCancelled:
@@ -166,19 +188,24 @@ class Engine:
                                              self.stopping.is_set)
             await self.db.add_cost(result.cost_usd)
             self.progress.add_cost(site.label, result.cost_usd)
-        refused, dropped = None, []
-        if self._details_after_scoring(site) and result.analyzed and not self.stopping.is_set():
-            refused, dropped = await self._read_best_details(site, result, prints)
-        async with self._ai_lock:
-            sent = await asyncio.to_thread(notifier.notify, result.analyzed, self.config)
-        sent_uids = {ad.uid for ad in sent}
-        await self.db.remember_many([*[(ad, "analyzed", ad.uid in sent_uids, None, prints.get(ad.uid))
+        dropped = []
+        if self._details_after_scoring(site) and result.analyzed and not (self.stopping.is_set() or site.problem):
+            dropped = await self._read_best_details(site, result, prints)
+        sent = await self._notify(result.analyzed)
+        await self.db.remember_many([*[(ad, "analyzed", ad.uid in sent, None, prints.get(ad.uid))
                                        for ad in result.analyzed], *dropped], self.criteria)
         await self._count_failures(result.failed, prints)
         stats.update(analysées=len(result.analyzed), notifiées=len(sent))
-        if refused:
-            raise refused  # site mis en pause, mais les annonces notées sont gardées
         return stats
+
+    async def _notify(self, ads: list[Ad]) -> set[str]:
+        """Envoie les alertes ; renvoie les annonces signalées. Un échec n'emporte jamais les notes payées à l'IA."""
+        async with self._ai_lock:
+            try:
+                return {ad.uid for ad in await asyncio.to_thread(notifier.notify, ads, self.config)}
+            except Exception:
+                log.exception("Notifications impossibles")
+                return set()
 
     @staticmethod
     def _details_after_scoring(site: Site) -> bool:
@@ -189,14 +216,13 @@ class Engine:
 
     async def _read_best_details(self, site: Site, result, prints: dict[str, str | None]):
         """Lit la fiche (texte du vendeur : pannes, défauts) des annonces les mieux notées, puis les renote.
-        Renvoie (refus d'accès éventuel, annonces écartées par leur description)."""
+        Renvoie les annonces écartées par leur description ; un refus d'accès est noté dans `site.problem`."""
         limit = int(site.cfg.get("max_details", getattr(site, "max_details_default", 15)))
         floor = int(self.config["notifier"].get("watch_score") or 5) - 1  # au moins proches d'une alerte
         best = sorted((a for a in result.analyzed if (a.score or 0) >= floor),
                       key=lambda a: -ranking.rank_ad(a, self.config)["order"])[:limit]
         reread: list[Ad] = []
         dropped: list[tuple[Ad, str, bool, str | None, str | None]] = []
-        refused = None
         for i, ad in enumerate(best, 1):
             if self.stopping.is_set():
                 break
@@ -207,7 +233,7 @@ class Engine:
             try:
                 await site.fetch_detail(self.http, ad)
             except AccessDenied as exc:
-                refused = exc
+                site.problem = exc  # site mis en pause, mais les annonces notées sont gardées
                 break
             except Exception as exc:  # fiche illisible : la note de la liste reste
                 log.debug("%s : fiche non lue (%s)", site.name, exc)
@@ -229,7 +255,7 @@ class Engine:
                 await self.db.add_cost(again.cost_usd)
                 self.progress.add_cost(site.label, again.cost_usd)
             # analyzer.analyze remplit ad.analysis sur place ; une renotation échouée garde la première note
-        return refused, dropped
+        return dropped
 
     async def zone_problem(self, ad: Ad) -> str | None:
         """Zone éliminatoire (`filters.zone` : {near, km}) : annonce trop loin du centre choisi.
@@ -275,11 +301,11 @@ class Engine:
 
     async def _price_drops(self, already_seen: list[Ad]) -> None:
         """Annonces déjà vues dont le prix a changé : prix, marge et note mis à jour ; alerte pour les vraies baisses
-        d'annonces déjà notées."""
+        d'annonces qui valent le coup à leur nouveau prix."""
         prices = {ad.uid: ad.price for ad in already_seen if ad.price is not None}
         min_drop = float(self.config["filters"].get("price_drop_min_eur") or 10)
         drops = await asyncio.to_thread(self.db.record_price_drops, prices, min_drop, self._reprice)
-        notable = [d for d in drops if d["status"] == "analyzed" and (d["score"] or 0) >= 1]
+        notable = [d for d in drops if notifier.worth_an_alert(d, self.config)]
         if notable and notifier.enabled(self.config):
             await asyncio.to_thread(notifier.notify_price_drops, notable)
 
@@ -345,6 +371,7 @@ class Engine:
                 if self.stopping.is_set() or (cap and len(candidates) >= cap):
                     break  # le reste reviendra au prochain passage
                 wants_detail = (site.cfg.get("fetch_details", getattr(site, "details_default", True))
+                                and not site.problem  # le site vient de nous refuser : plus une page
                                 and not self._details_after_scoring(site))  # sinon : après la notation
                 if wants_detail and (max_details is None or details < int(max_details)):
                     details += 1
@@ -353,8 +380,8 @@ class Engine:
                     await self.sleep(random.uniform(*pause))
                     try:
                         ad = await site.fetch_detail(self.http, ad)
-                    except AccessDenied:
-                        raise
+                    except AccessDenied as exc:
+                        site.problem = exc  # plus une page : la suite est notée avec les seules infos de la liste
                     except Exception as exc:  # fiche illisible : on garde les infos de la liste
                         log.debug("%s : fiche non lue (%s)", site.name, exc)
                     reason = self._check(ad)  # la description complète peut révéler une panne grave, « vendu »…
@@ -363,7 +390,7 @@ class Engine:
                         continue
                 candidates.append(ad)
         finally:
-            await self.db.remember_many(rejected, self.criteria)  # même si le site refuse l'accès en cours de route
+            await self.db.remember_many(rejected, self.criteria)
         return candidates
 
     async def _process_without_ai(self, site: Site, candidates: list[Ad], prints: dict[str, str | None],
@@ -376,12 +403,9 @@ class Engine:
                 ad.analysis = free_estimate(ad, Quote(**ad.market), haircut, self.config)
                 estimated.append(ad)
         self.progress.update(site.label, f"{stats['listées']} annonces · cote du marché (sans IA)")
-        async with self._ai_lock:
-            sent = await asyncio.to_thread(notifier.notify, estimated, self.config)
-        sent_uids = {ad.uid for ad in sent}
+        sent = await self._notify(estimated)
         # On garde toutes les retenues, notées ou non par la cote.
-        await self.db.remember_many([(ad, "analyzed", ad.uid in sent_uids, None, prints.get(ad.uid))
-                                     for ad in candidates])
+        await self.db.remember_many([(ad, "analyzed", ad.uid in sent, None, prints.get(ad.uid)) for ad in candidates])
         stats.update(analysées=len(estimated), notifiées=len(sent))
         return stats
 
@@ -392,32 +416,41 @@ class Engine:
             log.info("%s en pause jusqu'à %s", site.name, paused.strftime("%d/%m %H:%M UTC"))
             self.progress.done(site.label, f"en pause jusqu'à {paused.astimezone().strftime('%H:%M')}")
             return
+        stats: dict[str, int] = {}
         try:
             stats = await self.process(site)
-            await self.db.record_site_ok(site.name, stats["listées"])  # santé du connecteur
+            if stats["listées"] or not site.problem:
+                await self.db.record_site_ok(site.name, stats["listées"])  # santé du connecteur
             log.info("%s : %s", site.name, stats)
+            if site.problem:
+                raise site.problem  # interrompu par le site : les annonces lues avant sont déjà traitées
             if CANCEL.is_set():
                 self.progress.done(site.label, f"annulé · {stats['listées']} annonces vues, "
                                                f"{stats['analysées']} analysées")
                 return
+            searches = len(site.cfg.get("searches") or [])
+            if not stats["listées"] and searches >= 3 and full_pass(self.config):
+                raise SiteProblem(f"aucune annonce sur {searches} recherches")
             self.progress.done(site.label, f"{stats['listées']} annonces · {stats['nouvelles']} nouvelles · "
                                            f"{stats['analysées']} analysées · {stats['notifiées']} notifiées")
         except AccessDenied as exc:
             hours = float(self.network["access_denied_pause_hours"])
             await self.db.pause(site.name, hours, str(exc))
             log.warning("%s refuse l'accès (%s) : pause de %.0f h", site.name, exc, hours)
-            self.progress.done(site.label, f"accès refusé, en pause {hours:.0f} h")
+            kept = f"{stats['listées']} annonces lues, puis " if stats.get("listées") else ""
+            self.progress.done(site.label, f"{kept}accès refusé, en pause {hours:.0f} h")
             if notifier.enabled(self.config):
                 await asyncio.to_thread(notifier.Notifier().send_text,
                                         f"⚠️ Deal Sniper : {site.name} refuse l'accès ({exc}). Pause de {hours:.0f} h.")
         except Exception as exc:
-            hint = missing_browser_hint(exc)
-            if hint:  # cas fréquent à l'installation : message clair plutôt qu'une pile d'appels
-                log.error("%s : %s", site.name, hint)
-                self.progress.done(site.label, hint)
-                return
-            log.exception("%s : passage en échec (nouvel essai au prochain passage)", site.name)
-            self.progress.done(site.label, f"erreur : {exc}"[:120])
+            reason = plain_reason(exc)
+            if reason:
+                log.error("%s : %s", site.name, reason)
+            else:
+                log.exception("%s : passage en échec (nouvel essai au prochain passage)", site.name)
+                reason = f"erreur : {str(exc) or type(exc).__name__}".splitlines()[0][:120]
+            await self.db.record_site_error(site.name, reason)
+            self.progress.done(site.label, reason)
 
     async def auction_reminders(self) -> None:
         """En surveillance continue : prévient ~N minutes avant la fin d'une enchère bien notée."""
@@ -432,6 +465,16 @@ class Engine:
             except Exception:
                 log.exception("Vérification des fins d'enchère en échec")
             await self.sleep(120)
+
+    async def resend_messages(self) -> None:
+        """En surveillance continue : les messages en attente repartent dès que la connexion revient."""
+        while not self.stopping.is_set():
+            await self.sleep(300)
+            try:
+                if notifier.enabled(self.config):
+                    await asyncio.to_thread(notifier.resend)
+            except Exception:
+                log.exception("Renvoi des messages en attente en échec")
 
     async def watch_site(self, site: Site) -> None:
         await self.sleep(random.uniform(0, 30))  # démarrages étalés
@@ -474,12 +517,21 @@ async def _main(config: dict[str, Any], forever: bool, live: bool = False) -> No
     if not sites:
         log.error("Aucun site configuré (voir config.yaml > sites et les secrets dans .env).")
         return
+    settings = load_config()  # celle du fichier : une recherche ponctuelle en remplace une partie dans `config`
+    try:  # avant toute écriture : la sauvegarde du jour garde l'état d'avant le passage
+        await asyncio.to_thread(backup.daily)
+        if notifier.enabled(settings):
+            await asyncio.to_thread(notifier.resend)
+    except Exception:
+        log.exception("Sauvegarde du jour ou messages en attente : nouvel essai au prochain passage")
     db = Database(data_dir() / "dealsniper.db")
     await db.forget_older_than(int(config["storage"]["seen_retention_days"]))
+    if full_pass(config):
+        db.set_meta("last_pass", str(time.time()))  # point de départ du prochain passage automatique
     try:
         # Règles de reconnaissance changées par une mise à jour : prix déjà vus réindexés, une seule fois. Avec la
-        # configuration du fichier : une recherche ponctuelle remplace les recherches, donc les plafonds de prix.
-        count = await Market(db, load_config()).refresh_index()
+        # configuration du fichier : les recherches donnent les plafonds de prix.
+        count = await Market(db, settings).refresh_index()
         if count:
             log.info("Cote du marché : %d prix réindexés avec les nouvelles règles", count)
     except Exception:
@@ -503,7 +555,7 @@ async def _main(config: dict[str, Any], forever: bool, live: bool = False) -> No
                     with contextlib.suppress(NotImplementedError, ValueError, RuntimeError):
                         asyncio.get_running_loop().add_signal_handler(sig, engine.stopping.set)
                 log.info("Surveillance continue : %s", ", ".join(s.name for s in sites))
-                tasks = [engine.watch_site(s) for s in sites]
+                tasks = [engine.resend_messages(), *(engine.watch_site(s) for s in sites)]
                 if float(config["notifier"].get("auction_reminder_minutes") or 0) > 0:
                     tasks.append(engine.auction_reminders())  # rappels de fin d'enchère
                 await asyncio.gather(*tasks)

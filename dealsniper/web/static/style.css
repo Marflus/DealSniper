@@ -255,6 +255,7 @@ kbd { font: 12px ui-monospace, monospace; padding: 1px 6px; border: 1px solid va
 
 /* Une ligne de réglage : texte à gauche, contrôle à droite */
 .setting { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 0; border-top: 1px solid var(--line); }
+.setting > :not(:first-child) { flex: none; }  /* unité ou bouton jamais coupés : c'est le texte qui cède la place */
 .setting b { display: block; font-weight: 600; }
 .setting small { display: block; color: var(--muted); font-size: 12.5px; }
 .setting.sub { border-top: 0; padding-top: 0; }
@@ -375,7 +376,7 @@ button.add:hover { border-color: var(--accent); color: var(--accent); background
 .savebar.dirty .save-status { color: var(--mid); font-weight: 600; }
 
 @media (max-width: 860px) {
-  .cat-layout { grid-template-columns: 1fr; }
+  .cat-layout { grid-template-columns: minmax(0, 1fr); }
   .cat-nav { position: static; grid-auto-flow: column; grid-auto-columns: max-content; overflow-x: auto; max-height: none; }
   .hide-mobile { display: none; }
   .tiles.two, .tiles.three { grid-template-columns: 1fr; }
@@ -424,6 +425,8 @@ button.add:hover { border-color: var(--accent); color: var(--accent); background
 .status-list li { padding: 8px 12px; border-radius: 10px; background: var(--soft); font-size: 13px; }
 .status-list li.ok::first-letter { color: var(--good); }
 .status-list li.ko { background: color-mix(in srgb, var(--mid) 12%, var(--card)); }
+.status-list a { color: var(--accent); }
+.status-list button.link { padding: 0 4px; }
 .empty b { color: var(--fg); }
 
 /* Bouton « i » et fenêtre de détails */
@@ -544,6 +547,7 @@ dialog.details .close:hover { background: var(--soft); }
   .grid { grid-template-columns: 1fr; }
   dialog.details { width: calc(100vw - 16px); padding: 16px; }
   .p-fields { grid-template-columns: 1fr 1fr; }
+  .range input { width: 110px; }
 }
 
 /* Graphique des ventes observées (analyse approfondie) */

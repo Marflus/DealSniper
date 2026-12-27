@@ -409,3 +409,147 @@ def test_phone_layout_and_swipe(server):
         assert order[0] not in _titles(page)
         browser.close()
     assert errors == []
+
+
+SEARCH_URLS = [
+    ("https://www.leboncoin.fr/recherche?category=15&text=thinkpad%20t480&locations=Lyon_69003__45.76_4.85_5000_20000"
+     "&price=50-200&owner_type=private&shippable=1",
+     {"site": "leboncoin", "query": "thinkpad t480", "min_price": "50", "max_price": "200", "delivery": "ship",
+      "seller": "particulier", "near": "69003", "km": "20"}),
+    ("https://www.leboncoin.fr/recherche?text=ps5&price=min-150&locations=Paris__48.86_2.33_9256",
+     {"query": "ps5", "min_price": "", "max_price": "150", "near": "Paris", "km": "10"}),
+    ("https://www.leboncoin.fr/recherche?text=ps5&locations=d_69&price=80-max",
+     {"query": "ps5", "min_price": "80", "max_price": "", "near": "", "km": ""}),
+    ("https://www.vinted.fr/catalog?search_text=steam+deck&price_from=100&price_to=260&order=newest_first",
+     {"site": "vinted", "query": "steam deck", "min_price": "100", "max_price": "260"}),
+    ("https://www.ebay.fr/sch/139971/i.html?_nkw=ps5+-boite+-manette&_udlo=20&_udhi=150,50&LH_ItemCondition=7000",
+     {"site": "ebay", "query": "ps5", "exclude": ["boite", "manette"], "min_price": "20", "condition": "parts"}),
+    ("https://www.ebay.fr/sch/i.html?_nkw=dyson&LH_ItemCondition=3000%7C7000", {"condition": "any"}),
+    ("https://www.facebook.com/marketplace/paris/search?query=dyson%20v11&minPrice=10&maxPrice=90",
+     {"site": "facebook", "query": "dyson v11", "min_price": "10", "max_price": "90"}),
+    ("https://www.vinted.fr/items/123-ps5?ref=/catalog", {"site": "vinted", "ad": True}),
+    ("https://www.leboncoin.fr/ad/consoles/2345678901", {"ad": True}),
+]
+
+
+def test_search_taken_from_a_pasted_address(server):
+    """Adresse d'une recherche leboncoin, Vinted, eBay ou Facebook collée : mots et critères repris."""
+    sync_api = pytest.importorskip("playwright.sync_api")
+    errors = []
+    with sync_api.sync_playwright() as p:
+        browser = _browser(p)
+        page = browser.new_page()
+        page.on("pageerror", lambda exc: errors.append(str(exc)))
+        page.goto(server)
+        page.wait_for_selector("#ads .ad")
+        for url, expected in SEARCH_URLS:
+            found = page.evaluate("(url) => searchFromUrl(url)", url)
+            assert {key: found.get(key) for key in expected} == expected, url
+        assert page.evaluate("[searchFromUrl('ps5'), searchFromUrl('https://exemple.fr/?q=ps5')]") == [None, None]
+
+        page.click(".tab[data-tab=search]")
+        page.fill("#qs-price", "999")
+        page.fill("#qs-query", SEARCH_URLS[0][0])
+        expected = {"query": "thinkpad t480", "min": "50", "price": "200", "delivery": "ship",
+                    "seller": "particulier", "near": "69003", "km": "20"}
+        assert {key: page.input_value(f"#qs-{key}") for key in expected} == expected
+        assert page.input_value("#f-near") == "69003"  # les filtres de la liste suivent, comme à la main
+
+        page.fill("#qs-query", "https://www.vinted.fr/catalog?catalog[]=2994")  # aucun mot : on le dit
+        sync_api.expect(page.locator("#toast")).to_contain_text("Pas de mots recherchés")
+        page.fill("#qs-query", SEARCH_URLS[7][0])  # lien d'une annonce : onglet Analyse
+        sync_api.expect(page.locator("#tab-analyze")).to_be_visible()
+        assert page.input_value("#link-url") == SEARCH_URLS[7][0]
+
+        page.click(".tab[data-tab=saved]")  # recherche enregistrée : l'adresse ajoute un modèle et ses critères
+        page.click("#add-saved")
+        card = page.locator("#saved-list [data-saved]").last
+        card.locator('[data-s="queries"] .tag-input').evaluate("""(input, text) => {
+            const data = new DataTransfer();
+            data.setData("text", text);
+            input.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+        }""", SEARCH_URLS[4][0])
+        sync_api.expect(card.locator('[data-s="queries"] .tag')).to_have_text(["ps5✕"])
+        sync_api.expect(card.locator('[data-s="exclude"] .tag')).to_have_text(["boite✕", "manette✕"])
+        assert card.locator('[data-s="condition"]').input_value() == "parts"
+        browser.close()
+    assert errors == []
+
+
+def test_installation_status_and_automatic_pass(server):
+    """Réglages : problème d'un site avec l'image de la page reçue, messages en attente, passage automatique."""
+    import asyncio
+
+    from dealsniper.config import config_file, data_dir, load_config
+    from dealsniper.db import Database
+    from dealsniper.sites.base import snapshot_path
+
+    sync_api = pytest.importorskip("playwright.sync_api")
+    snapshot_path("ebay").parent.mkdir(parents=True)
+    snapshot_path("ebay").write_bytes(b"\x89PNG")
+    with Database(data_dir() / "dealsniper.db") as db:
+        asyncio.run(db.record_site_error("ebay", "aucune annonce sur 40 recherches"))
+        db.set_meta("notif:telegram", "connexion impossible")
+        db.keep_message("telegram", {"text": "é"})
+    errors = []
+    with sync_api.sync_playwright() as p, pytest.MonkeyPatch.context() as patch:
+        for key in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "EBAY_CLIENT_ID", "EBAY_CLIENT_SECRET"):
+            patch.setenv(key, "test")
+        browser = _browser(p)
+        page = browser.new_page()
+        page.on("pageerror", lambda exc: errors.append(str(exc)))
+        page.goto(server)
+        page.click("#setup [data-goto-keys]")
+        lines = page.locator("#status-list li")
+        sync_api.expect(lines.filter(has_text="Telegram")).to_contain_text(
+            "Telegram : connexion impossible · 1 message en attente, renvoyé automatiquement")
+        site = lines.filter(has_text="eBay")
+        sync_api.expect(site).to_contain_text("dernier passage : aucune annonce sur 40 recherches")
+        assert site.locator("a").get_attribute("href") == "/api/sites/ebay/page"
+
+        page.click("#set-nav [data-sec=set-run]")
+        page.wait_for_function("settings !== null")  # réglages chargés
+        assert page.input_value("#s-auto") == ""  # jamais, tant qu'on ne l'a pas demandé
+        page.select_option("#s-auto", "120")
+        sync_api.expect(page.locator("#save-status")).to_contain_text("non enregistrées")
+        page.keyboard.press("Control+s")
+        page.wait_for_function("document.querySelector('#save-status').innerText.includes('Tout est enregistré')")
+        assert load_config(config_file())["schedule"]["every_minutes"] == 120
+        page.reload()
+        page.wait_for_function("document.querySelector('#s-auto').value === '120'")
+        browser.close()
+    assert errors == []
+
+
+def test_status_follows_the_passes_and_hidden_banner_stays_hidden(server):
+    """Fin d'un passage : état des sites relu, sites cochés gardés ; bandeau masqué tant que le problème est le même."""
+    sync_api = pytest.importorskip("playwright.sync_api")
+    errors = []
+    site = {"name": "leboncoin", "label": "leboncoin", "ok": True, "reason": "", "last_ok": "2020-01-01T10:00:00+00:00",
+            "last_count": 3, "last_error": "HTTP 403", "paused_until": None, "snapshot": False}
+    ebay = {**site, "name": "ebay", "label": "eBay", "last_error": None}
+    report = {"demo": False, "restart_needed": False, "anthropic": True, "ai_enabled": True, "error": None,
+              "channels": ["telegram"], "channel_problems": {}, "waiting_messages": 0, "sites": [site, ebay]}
+    with sync_api.sync_playwright() as p:
+        browser = _browser(p)
+        page = browser.new_page()
+        page.on("pageerror", lambda exc: errors.append(str(exc)))
+        page.route("**/api/status", lambda route: route.fulfill(json=report))
+        page.goto(server)
+        banner = page.locator("#setup")
+        sync_api.expect(banner).to_contain_text("leboncoin en erreur")
+        page.click("#setup [data-hide-setup]")
+        page.evaluate("document.querySelector('#qs-sites [data-site=ebay]').click()")
+
+        site["last_ok"] = "2021-01-01T10:00:00+00:00"  # même problème, « il y a … » différent : toujours masqué
+        page.evaluate("setRunning(true); setRunning(false)")
+        sync_api.expect(page.locator("#status-list li").filter(has_text="leboncoin")).to_contain_text("HTTP 403")
+        page.wait_for_timeout(300)
+        sync_api.expect(banner).to_be_hidden()
+        assert page.evaluate("quickSearchCriteria().sites") == ["ebay"]
+
+        site.update(last_error="HTTP 429", paused_until="2099-01-01T10:00:00+00:00")  # autre problème : il revient
+        page.evaluate("setRunning(true); setRunning(false)")
+        sync_api.expect(banner).to_contain_text("leboncoin en pause")
+        browser.close()
+    assert errors == []

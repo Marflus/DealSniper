@@ -5,13 +5,16 @@ from __future__ import annotations
 import contextlib
 import html
 import logging
+import threading
 import time
-from datetime import datetime
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import requests
 
-from .config import env
+from .config import data_dir, env
+from .db import Database
 from .filters import desirable_brand
 from .models import Ad
 from .ranking import rank_ad
@@ -22,6 +25,9 @@ TIMEOUT = 15
 MESSAGE_LIMIT = 3500  # Telegram : 4096 caractères max par message
 DISCORD_LIMIT = 1900  # Discord : 2000
 MAX_ATTEMPTS = 3
+LABELS = {"telegram": "Telegram", "discord": "Discord"}
+OUTBOX_HOURS = 24     # message resté en attente plus longtemps : abandonné, l'annonce est sans doute partie
+LATE = timedelta(hours=1)  # au-delà, un mot prévient que les messages ont du retard
 
 
 def _pause(seconds: float) -> None:
@@ -115,15 +121,48 @@ def _chunks(header: str, lines: list[str], limit: int = MESSAGE_LIMIT) -> list[s
     return messages
 
 
-def _post(url: str, payload: dict[str, Any], channel: str) -> bool:
+@dataclass(frozen=True)
+class Delivery:
+    """Résultat d'un envoi ; vrai si le message est arrivé."""
+
+    ok: bool
+    reason: str = ""     # pourquoi il n'est pas arrivé
+    later: bool = False  # service injoignable ou surchargé : le renvoyer plus tard a un sens
+
+    def __bool__(self) -> bool:
+        return self.ok
+
+
+def _refusal(channel: str, code: int, text: str) -> str:
+    """Refus définitif, dit clairement : c'est presque toujours une clé mal copiée ou un bot jamais contacté."""
+    told = text.lower()
+    if channel == "Discord" and code in (401, 403, 404):
+        return "webhook introuvable ou supprimé : recopiez DISCORD_WEBHOOK_URL"
+    if code in (401, 404):
+        return "jeton du bot refusé : recopiez TELEGRAM_BOT_TOKEN (donné par @BotFather)"
+    if "chat not found" in told or "chat_id" in told:
+        return "conversation introuvable : écrivez un premier message au bot, puis vérifiez TELEGRAM_CHAT_ID"
+    if code == 403:
+        return "le bot est bloqué : débloquez-le dans Telegram et envoyez-lui un message"
+    return f"message refusé (code {code})"
+
+
+def _post(url: str, payload: dict[str, Any], channel: str) -> Delivery:
+    """Envoie un message, avec quelques nouveaux essais. L'adresse contient le jeton du bot : ni elle ni le texte des
+    erreurs réseau (qui la cite) ne doivent s'afficher."""
+    reason = ""
     for attempt in range(1, MAX_ATTEMPTS + 1):
         try:
             resp = requests.post(url, json=payload, timeout=TIMEOUT)
         except requests.RequestException as exc:
-            log.warning("%s : erreur réseau (%s), tentative %d/%d", channel, exc, attempt, MAX_ATTEMPTS)
+            reason = "pas de réponse" if isinstance(exc, requests.Timeout) else "connexion impossible"
+            log.warning("%s : %s, tentative %d/%d", channel, reason, attempt, MAX_ATTEMPTS)
             _pause(2 * attempt)
             continue
+        if resp.ok:
+            return Delivery(True)
         if resp.status_code == 429:
+            reason = "trop de messages d'un coup"
             try:
                 body = resp.json()
                 wait = float(body.get("retry_after") or body.get("parameters", {}).get("retry_after") or 2)
@@ -131,20 +170,24 @@ def _post(url: str, payload: dict[str, Any], channel: str) -> bool:
                 wait = 2.0
             _pause(min(wait, 30))
             continue
-        if resp.ok:
-            return True
         if resp.status_code >= 500:
+            reason = f"service en panne (code {resp.status_code})"
             _pause(2 * attempt)
             continue
-        # Le token n'apparaît jamais dans ce message (seul le code et la réponse du service).
         log.error("%s : échec HTTP %s — %s", channel, resp.status_code, resp.text[:200])
-        return False
-    return False
+        return Delivery(False, _refusal(channel, resp.status_code, resp.text))
+    return Delivery(False, reason, later=True)
 
 
 class Notifier:
-    def __init__(self, config: dict[str, Any] | None = None) -> None:
+    """`keep` : un message qui ne peut pas partir (service ou connexion en panne) est gardé en base et renvoyé plus tard
+    par `resend` ; les suivants du même canal aussi, sans attendre à chaque fois."""
+
+    def __init__(self, config: dict[str, Any] | None = None, keep: bool = True) -> None:
         self.config = config
+        self.keep = keep
+        self.down: set[str] = set()         # canaux injoignables pendant cette série d'envois
+        self.problems: dict[str, str] = {}  # canal → pourquoi le dernier message n'est pas arrivé
         self.tg_token = env("TELEGRAM_BOT_TOKEN")
         self.tg_chat = env("TELEGRAM_CHAT_ID")
         self.discord_url = env("DISCORD_WEBHOOK_URL")
@@ -158,12 +201,32 @@ class Notifier:
             out.append("discord")
         return out
 
+    def send(self, channel: str, payload: dict[str, Any]) -> bool:
+        """Envoie un message sur un canal. Vrai s'il est arrivé, ou gardé pour plus tard ; faux s'il est perdu."""
+        if channel not in self.down:
+            delivery = self._deliver(channel, payload)
+            with Database(data_dir() / "dealsniper.db") as db:  # montré dans Réglages → État de l'installation
+                db.set_meta(f"notif:{channel}", "" if delivery else delivery.reason)
+            if delivery:
+                self.problems.pop(channel, None)
+                return True
+            self.problems[channel] = delivery.reason
+            if not delivery.later:
+                return False
+            self.down.add(channel)
+        if self.keep:
+            with Database(data_dir() / "dealsniper.db") as db:
+                db.keep_message(channel, payload)
+        return self.keep
+
+    def _deliver(self, channel: str, payload: dict[str, Any]) -> Delivery:
+        if channel == "telegram":
+            return _post(f"https://api.telegram.org/bot{self.tg_token}/sendMessage",
+                         {**payload, "chat_id": self.tg_chat}, LABELS[channel])
+        return _post(self.discord_url or "", payload, LABELS[channel])
+
     def _telegram(self, text_html: str) -> bool:
-        return _post(
-            f"https://api.telegram.org/bot{self.tg_token}/sendMessage",
-            {"chat_id": self.tg_chat, "text": text_html, "parse_mode": "HTML"},
-            "Telegram",
-        )
+        return self.send("telegram", {"text": text_html, "parse_mode": "HTML"})
 
     def _discord(self, content: str | None = None, embeds: list[dict] | None = None) -> bool:
         payload: dict[str, Any] = {"username": "Deal Sniper"}
@@ -171,7 +234,7 @@ class Notifier:
             payload["content"] = content[:2000]
         if embeds:
             payload["embeds"] = embeds
-        return _post(self.discord_url, payload, "Discord")
+        return self.send("discord", payload)
 
     def send_ad(self, ad: Ad) -> bool:
         """True si au moins un canal a accepté le message."""
@@ -243,6 +306,36 @@ def _rank(ads: list[Ad], config: dict[str, Any] | None = None) -> list[Ad]:
     return sorted(ads, key=key)
 
 
+_resending = threading.Lock()  # l'interface et un passage peuvent y penser en même temps
+
+
+def resend() -> int:
+    """Renvoie, dans l'ordre, les messages qui n'avaient pas pu partir ; renvoie le nombre arrivé cette fois."""
+    if not _resending.acquire(blocking=False):
+        return 0
+    try:
+        with Database(data_dir() / "dealsniper.db") as db:
+            waiting = db.waiting_messages(OUTBOX_HOURS)
+            notifier, warned, arrived = Notifier(keep=False), set(), 0
+            for number, channel, payload, added_at in waiting:
+                if channel in notifier.channels:
+                    since = datetime.fromisoformat(added_at)
+                    if channel not in warned and datetime.now(UTC) - since > LATE:
+                        late = f"⏳ Messages en retard : envoi impossible depuis {since.astimezone():%H:%M}."
+                        notifier.send(channel, {"text": late} if channel == "telegram" else {"content": late})
+                    warned.add(channel)
+                    arrived += channel not in notifier.down and notifier.send(channel, payload)
+                    if channel in notifier.down:
+                        continue  # toujours injoignable : le message reste en attente
+                    _pause(0.5)
+                db.drop_message(number)  # arrivé, refusé pour de bon, ou canal retiré des réglages
+        if arrived:
+            log.info("%d message(s) en attente enfin envoyé(s)", arrived)
+        return arrived
+    finally:
+        _resending.release()
+
+
 def enabled(config: dict[str, Any]) -> bool:
     """Interrupteur général des notifications (Réglages → Notifications), coupé aussi pendant une recherche
     ponctuelle : les résultats sont à l'écran, inutile de les recevoir en plus sur Telegram."""
@@ -295,10 +388,9 @@ def notify(ads: list[Ad], config: dict[str, Any]) -> list[Ad]:
     if watch:
         header = f"À vérifier ({len(watch)} annonce(s) notée(s) {watch_score}-{min_score - 1}/10)"
         notifier.send_digest(header, watch)
-    if grouped:
-        notifier.send_digest(f"💡 Bonnes affaires ({len(grouped)} annonce(s) ≥ {min_score}/10)", grouped)
-
-    sent: list[Ad] = list(grouped)  # marquées notifiées (envoyées dans le récap)
+    sent: list[Ad] = []
+    if grouped and notifier.send_digest(f"💡 Bonnes affaires ({len(grouped)} annonce(s) ≥ {min_score}/10)", grouped):
+        sent += grouped  # marquées notifiées (envoyées dans le récap)
     for ad in pepites:  # pépites et veilles : un message chacune
         try:
             if notifier.send_ad(ad):
@@ -318,6 +410,15 @@ def auction_reminder(ad: Ad) -> str:
     price = _eur(ad.price)
     return (f"⏰ Enchère bientôt finie{f' ({end})' if end else ''} — {ad.title}\n"
             f"Enchère actuelle : {price}\n{ad.url}")
+
+
+def worth_an_alert(drop: dict[str, Any], config: dict[str, Any]) -> bool:
+    """Baisse de prix à signaler : annonce en favori, ou au moins « à vérifier » à son nouveau prix. Jamais une annonce
+    masquée, ni une annonce qui reste mauvaise une fois moins chère."""
+    if drop["status"] != "analyzed" or drop.get("hidden"):
+        return False
+    cfg = config["notifier"]
+    return bool(drop.get("favorite")) or (drop["score"] or 0) >= int(cfg.get("watch_score") or cfg["min_score"])
 
 
 def notify_price_drops(drops: list[dict[str, Any]]) -> None:

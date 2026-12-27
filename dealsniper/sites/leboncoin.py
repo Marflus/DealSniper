@@ -123,6 +123,8 @@ class LeboncoinSite(Site):
             page = context.pages[0] if context.pages else await context.new_page()
 
             for search in self.cfg["searches"]:
+                if self.problem:
+                    break
                 query = search["query"]
                 want = int(search.get("limit", limit))
                 max_pages = min(int(search.get("max_pages", default_pages)), max(1, (want + 34) // 35))
@@ -140,10 +142,7 @@ class LeboncoinSite(Site):
                         break
                     url = f"{base_url}&page={page_num}" if page_num > 1 else base_url
 
-                    try:
-                        await page.goto(url, wait_until="domcontentloaded", timeout=30000)
-                    except Exception as exc:
-                        log.warning("leboncoin : page %d de « %s » interrompue (%s).", page_num, query, exc)
+                    if await self.open_page(page, url, query) is None:
                         break
 
                     # En mode visible (headless: false), laisse 45s pour résoudre un éventuel captcha DataDome
@@ -153,11 +152,13 @@ class LeboncoinSite(Site):
                     except PlaywrightTimeout:
                         # Page de protection au lieu des résultats : on arrête TOUT de suite, même après des
                         # recherches réussies (continuer les suivantes aggrave le blocage). Les annonces déjà
-                        # lues reviendront au prochain passage ; le site est mis en pause.
+                        # lues sont gardées ; le site est mis en pause.
+                        await self.snapshot(page)
                         await context.close()
                         hint = ("valide la vérification dans la fenêtre Chrome au prochain passage" if not self.headless
                                 else "mets headless: false dans config.yaml pour valider toi-même la vérification")
-                        raise AccessDenied(f"leboncoin : bloqué par DataDome sur « {query} » ({hint})") from None
+                        self.problem = AccessDenied(f"leboncoin : bloqué par DataDome sur « {query} » ({hint})")
+                        return ads
 
                     data = json.loads(raw_json or "{}")
                     search_data = (

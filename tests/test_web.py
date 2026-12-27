@@ -492,3 +492,104 @@ def test_result_kept_if_it_matches_any_saved_model(config):
     tv = Ad(title="Télévision Samsung 55 pouces", url="https://x/2", source="ebay", price=120)
     assert check(hp, config) is None
     assert check(tv, config) == "hors sujet (trop peu de mots de la recherche)"
+
+
+# --- passage automatique et entretien (planificateur de l'interface) -----------------
+def _automatic(every, rows=()):
+    from dealsniper.config import config_file, load_config
+    from dealsniper.web.app import write_settings
+
+    write_settings({"schedule": {"every_minutes": every}, "saved_searches": list(rows)})
+    return load_config(config_file())["schedule"]["every_minutes"]
+
+
+def test_automatic_pass_is_off_until_asked(client, tmp_path, monkeypatch):
+    c, path = client
+    before = path.read_text(encoding="utf-8")
+    settings = c.get("/api/settings").get_json()
+    assert settings["schedule"] == {"every_minutes": None}
+    assert c.put("/api/settings", json=settings).get_json()["ok"]
+    assert "schedule" not in before and "schedule" not in path.read_text(encoding="utf-8")  # rien d'ajouté pour rien
+    _, tick, seen = _loop_app(tmp_path, monkeypatch, [])
+    assert tick(now=10_000_000) is None and seen == []
+    assert _automatic("120") == 120
+    assert _automatic("5") == 60   # une heure au plus souvent
+    assert _automatic("") is None  # recoupé
+
+
+def test_automatic_pass_runs_all_searches_then_waits(client, tmp_path, monkeypatch, config):
+    from dealsniper.config import data_dir
+    from dealsniper.db import Database
+    from dealsniper.engine import full_pass
+    from dealsniper.runlock import run_lock
+    from dealsniper.web.app import FULL_PASS
+
+    app, tick, seen = _loop_app(tmp_path, monkeypatch, [])
+    _automatic(120)
+    start = 10_000_000
+    with run_lock(data_dir(), "surveillance continue"):  # une autre fenêtre travaille déjà : on n'ajoute rien
+        assert tick(now=start) is None
+    assert tick(now=start) == FULL_PASS
+    _wait(seen)
+    assert full_pass(seen[0])                                  # toutes les recherches, comme le bouton
+    assert seen[0]["notifier"].get("enabled", True) is not False
+    _wait_idle(app)
+    assert tick(now=start + 119 * 60) is None                  # noté dès le lancement : même en échec, pas de rafale
+    with Database(data_dir() / "dealsniper.db") as db:
+        db.set_meta("last_pass", str(start + 60 * 60))         # passage lancé à la main entre-temps : il compte
+    assert tick(now=start + 120 * 60) is None
+    assert tick(now=start + 180 * 60) == FULL_PASS
+
+
+def test_most_overdue_goes_first(client, tmp_path, monkeypatch):
+    """Une boucle toutes les 30 min n'empêche jamais le passage complet d'avoir son tour, ni l'inverse."""
+    rows = [{"name": "Mini-PC", "queries": ["m920q"], "loop": True, "every": 30}]
+    app, tick, seen = _loop_app(tmp_path, monkeypatch, rows)
+    _automatic(60, rows)
+    turns = []
+    for minute in range(0, 180, 5):
+        if name := tick(now=10_000_000 + minute * 60):
+            turns.append(name)
+            _wait(seen, len(turns))
+            _wait_idle(app)
+    assert turns.count("Mini-PC") >= 5 and turns.count("passage complet") >= 3
+
+
+def test_next_automatic_pass_is_announced(client, monkeypatch):
+    from dealsniper.config import data_dir
+    from dealsniper.db import Database
+    from dealsniper.web.app import create_app
+
+    _automatic(120)
+    with Database(data_dir() / "dealsniper.db") as db:
+        db.set_meta("last_pass", "1000000")
+    c, _ = client
+    assert c.get("/api/ads").get_json()["next_pass"] is None  # planificateur éteint : rien à annoncer
+    with monkeypatch.context() as patch:
+        patch.setattr("dealsniper.web.app.threading.Thread.start", lambda self: None)
+        scheduled = create_app(loops_enabled=True).test_client()
+    assert scheduled.get("/api/ads").get_json()["next_pass"] == 1_000_000 + 120 * 60
+    _automatic(None)
+    assert scheduled.get("/api/ads").get_json()["next_pass"] is None
+
+
+def test_housekeeping_resends_and_backs_up(client, monkeypatch):
+    """Sans aucun passage, l'interface ouverte renvoie les messages en attente et fait la sauvegarde du jour."""
+    from dealsniper.config import data_dir
+    from dealsniper.db import Database
+    from dealsniper.notifier import Delivery
+    from dealsniper.web.app import create_app
+
+    sent = []
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "jeton")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "1")
+    monkeypatch.setattr("dealsniper.notifier._post", lambda *a, **k: sent.append(a) or Delivery(True))
+    with Database(data_dir() / "dealsniper.db") as db:
+        db.keep_message("telegram", {"text": "Bonne affaire"})
+    app = create_app()
+    assert app.test_client().get("/api/status").get_json()["waiting_messages"] == 1
+    app.extensions["housekeeping"]()
+    assert len(sent) == 1 and app.test_client().get("/api/status").get_json()["waiting_messages"] == 0
+    assert len(list((data_dir() / "backups").glob("dealsniper-*.zip"))) == 1
+    app.extensions["housekeeping"]()  # une seule sauvegarde par jour, un message n'est jamais renvoyé deux fois
+    assert len(sent) == 1 and len(list((data_dir() / "backups").glob("*.zip"))) == 1

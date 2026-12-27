@@ -57,15 +57,16 @@ def cmd_ui(args, config) -> int:
 
 
 def cmd_test_notif(args, config) -> int:
-    from .notifier import Notifier, demo_ad
+    from .notifier import LABELS, Notifier, demo_ad
 
-    notifier = Notifier()
+    notifier = Notifier(keep=False)  # un essai raté se voit tout de suite, il ne repart pas plus tard
     if not notifier.channels:
         print("Aucun canal configuré : TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID, ou DISCORD_WEBHOOK_URL.")
         return 1
-    ok = notifier.send_ad(demo_ad())
-    print(f"Envoi sur {', '.join(notifier.channels)} : {'OK' if ok else 'ÉCHEC'}")
-    return 0 if ok else 1
+    notifier.send_ad(demo_ad())
+    for channel in notifier.channels:
+        print(f"{LABELS[channel]} : {notifier.problems.get(channel) or 'message envoyé'}")
+    return 1 if notifier.problems else 0
 
 
 def cmd_recap(args, config) -> int:

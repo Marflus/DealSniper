@@ -207,11 +207,13 @@ def test_post_retries_rate_limits_and_server_errors(monkeypatch):
 
     monkeypatch.setattr(notifier, "_pause", waits.append)
     rate_limited = R(429, {"parameters": {"retry_after": 3}})
-    assert run([rate_limited, R(200)]) is True and waits == [3.0]  # attend le délai demandé
-    assert run([R(502), R(200)]) is True and len(calls) == 2  # erreur serveur : réessayé
-    assert run([requests.ConnectionError("coupé"), R(200)]) is True  # réseau : réessayé
-    assert run([R(400)]) is False and len(calls) == 1  # requête refusée : pas d'insistance
-    assert run([R(500), R(500), R(500)]) is False and len(calls) == notifier.MAX_ATTEMPTS
+    assert run([rate_limited, R(200)]) and waits == [3.0]  # attend le délai demandé
+    assert run([R(502), R(200)]) and len(calls) == 2  # erreur serveur : réessayé
+    assert run([requests.ConnectionError("coupé"), R(200)])  # réseau : réessayé
+    refused = run([R(400)])
+    assert not refused and not refused.later and len(calls) == 1  # requête refusée : pas d'insistance
+    down = run([R(500), R(500), R(500)])
+    assert not down and down.later and len(calls) == notifier.MAX_ATTEMPTS  # en panne : à renvoyer plus tard
 
 
 def test_api_errors_are_deferred_failed_or_retried(monkeypatch, config):

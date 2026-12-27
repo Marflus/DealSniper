@@ -141,7 +141,8 @@
     <!-- RECHERCHE PONCTUELLE -->
     <section id="tab-search" class="page" hidden>
       <div class="page-head"><h1>Recherche ponctuelle</h1>
-        <p>Un objet précis, tous les sites d'un coup.</p></div>
+        <p>Un objet précis, tous les sites d'un coup. Ou collez l'adresse d'une recherche leboncoin, Vinted, eBay ou
+          Facebook : ses mots et ses critères sont repris.</p></div>
       <form id="quick-search" class="quick-search">
         <input id="qs-query" placeholder="🔎  Ex. : thinkpad x1 carbon, dyson v11, steam deck…" autocomplete="off">
         <button id="qs-run" class="primary">Analyser maintenant</button>
@@ -396,6 +397,15 @@
               <div class="sec-head"><span class="sec-icon purple">⚙️</span><div><h2>Fonctionnement</h2>
                 <p>Mémoire et comportement face aux sites.</p></div></div>
               <div class="setting">
+                <div><b>Passage automatique</b><small><span id="s-auto-next"></span>Toutes vos recherches, tant que Deal Sniper
+                  reste ouvert. Plus c'est fréquent, plus un site risque de vous bloquer.</small></div>
+                <select id="s-auto">
+                  <option value="">Jamais</option><option value="60">Chaque heure</option>
+                  <option value="120">Toutes les 2 h</option><option value="180">Toutes les 3 h</option>
+                  <option value="360">Toutes les 6 h</option><option value="720">Toutes les 12 h</option>
+                </select>
+              </div>
+              <div class="setting">
                 <div><b>Mémoire des annonces vues</b><small>Une annonce déjà vue n'est jamais ré-analysée</small></div>
                 <span class="affix"><input id="s-retention" type="number" min="1"><i>jours</i></span>
               </div>
@@ -412,13 +422,15 @@
 
             <div class="panel" style="margin-top:14px">
               <div class="sec-head"><span class="sec-icon green">💾</span><div><h2>Sauvegarde et restauration</h2>
-                <p>Base (<code>dealsniper.db</code>) et réglages (<code>config.yaml</code>). Le fichier <code>.env</code> n'est jamais inclus.</p></div></div>
+                <p>Base (<code>dealsniper.db</code>) et réglages (<code>config.yaml</code>). Le fichier <code>.env</code> n'est jamais inclus.
+                  Une sauvegarde est faite chaque jour dans <code>data/backups</code> (les 7 dernières sont gardées).</p></div></div>
               <div class="setting">
                 <div><b>Télécharger une sauvegarde</b><small>Archive ZIP : annonces, favoris, achats et configuration</small></div>
                 <button id="backup-data" type="button" class="primary">⬇ Sauvegarder (.zip)</button>
               </div>
               <div class="setting">
-                <div><b>Restaurer une sauvegarde</b><small>Remplace la base et/ou la configuration (copie de sécurité automatique avant)</small></div>
+                <div><b>Restaurer une sauvegarde</b><small>Fichier téléchargé ou pris dans <code>data/backups</code>. Remplace la base et/ou la configuration
+                  (copie de sécurité automatique avant)</small></div>
                 <div>
                   <input id="restore-file" type="file" accept=".zip" hidden>
                   <button id="restore-data" type="button" class="ghost">⬆ Restaurer (.zip)</button>

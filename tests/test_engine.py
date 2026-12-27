@@ -267,7 +267,7 @@ def test_duplicates_and_favorites_and_purchases(tmp_path):
                                "model": "thinkpad t480"})
         db.update_purchase(pid, {"repair_cost": 20, "sold_price": 180})
         db.record_sale(pid, "thinkpad t480", 180)
-        prices = await db.working_prices("thinkpad t480", 30)
+        prices = [price for price, _ in await db.price_rows("thinkpad t480", 30)]
         rows = db.purchases()
         db.close()
         return same_site, other_site, favorite, rows, prices
@@ -313,24 +313,18 @@ def test_no_ai_mode_scores_from_cote(monkeypatch, config, tmp_path):
         async def quote(self, ad):
             return Quote("thinkpad t480", 220, 12, "annonces")
 
-    class FakeSite:
-        name, label, cfg = "ebay", "eBay", {"searches": [], "fetch_details": False}
-        on_progress = None
-
-        def report(self, *a): pass
+    class FakeSite(Site):
+        name, label = "ebay", "eBay"
 
         async def list_recent(self, http):
             return [Ad(title="ThinkPad T480 sans SSD", url="https://www.ebay.fr/itm/1", source="ebay", price=90)]
-
-        async def fetch_detail(self, http, ad):
-            return ad
 
     async def run():
         db = Database(tmp_path / "noai.db")
         engine = Engine(config, db, http=None, market=FakeMarket())
         notified = []
         monkeypatch.setattr("dealsniper.notifier.notify", lambda ads, cfg: notified.extend(ads) or list(ads))
-        stats = await engine.process(FakeSite())
+        stats = await engine.process(FakeSite({"fetch_details": False}, config))
         rows = db.search(status="analyzed")
         db.close()
         return stats, rows
@@ -429,17 +423,12 @@ def test_max_ads_per_run_caps_candidates(monkeypatch, config):
 
     cfg = {**config, "analyzer": {**config["analyzer"], "max_ads_per_run": 2}}
 
-    class FakeSite:
-        name, label, cfg = "ebay", "eBay", {"searches": [], "fetch_details": False}
-        on_progress = None
-
-        def report(self, *a): pass
+    class FakeSite(Site):
+        name, label = "ebay", "eBay"
 
         async def list_recent(self, http):
             return [Ad(title=f"ThinkPad {i}", url=f"https://www.ebay.fr/itm/{i}", source="ebay", price=50,
                        category="PC portables pros") for i in range(6)]
-
-        async def fetch_detail(self, http, ad): return ad
 
     sent = []
 
@@ -453,7 +442,7 @@ def test_max_ads_per_run_caps_candidates(monkeypatch, config):
 
         monkeypatch.setattr("dealsniper.analyzer.analyze", analyze)
         monkeypatch.setattr("dealsniper.notifier.notify", lambda ads, c: [])
-        stats = await engine.process(FakeSite())
+        stats = await engine.process(FakeSite({"fetch_details": False}, config))
         db.close()
         return stats
 

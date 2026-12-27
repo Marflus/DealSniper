@@ -91,6 +91,7 @@ DEFAULTS: dict[str, Any] = {
                  "deal_types": ["reparation", "revente_directe"], "auction_reminder_minutes": 10,
                  "min_margin": None, "min_ease": None, "min_sale": None},
     "storage": {"seen_retention_days": 90},
+    "schedule": {"every_minutes": None},  # passage automatique tant que l'interface est ouverte (None = jamais)
 }
 
 
@@ -136,6 +137,22 @@ def env(name: str, default: str | None = None) -> str | None:
     return os.getenv(name) or default
 
 
+def write_text(path: Path, text: str) -> None:
+    """Remplace un fichier d'un coup : disque plein ou coupure de courant, l'ancien reste entier."""
+    partial = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    try:
+        partial.touch()
+        if path.exists():
+            shutil.copymode(path, partial)  # .env reste lisible par vous seul
+        partial.write_text(text, encoding="utf-8")
+        try:
+            partial.replace(path)
+        except OSError:  # ouvert par un autre programme (Windows) ou monté seul (Docker) : écriture directe
+            path.write_text(text, encoding="utf-8")
+    finally:
+        partial.unlink(missing_ok=True)
+
+
 # Clés acceptées depuis l'interface (écrites dans .env, jamais renvoyées ni journalisées).
 SECRET_KEYS = ("ANTHROPIC_API_KEY", "EBAY_CLIENT_ID", "EBAY_CLIENT_SECRET",
                "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "DISCORD_WEBHOOK_URL")
@@ -165,7 +182,7 @@ def write_secrets(values: dict[str, str]) -> list[str]:
         os.environ[key] = value  # prise en compte immédiate, sans redémarrer
         updated.append(key)
     if updated:
-        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        write_text(path, "\n".join(lines) + "\n")
         with contextlib.suppress(OSError):
             path.chmod(0o600)  # lisible par vous seul
     return updated

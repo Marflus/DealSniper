@@ -11,13 +11,12 @@ import asyncio
 import copy
 import gzip
 import io
+import itertools
 import json
+import logging
 import shutil
-import sqlite3
-import tempfile
 import threading
 import time
-import zipfile
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -28,18 +27,20 @@ from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 from ruamel.yaml.scalarstring import DoubleQuotedScalarString
 
-from .. import progress, purchases
+from .. import backup, progress, purchases
 from ..catalog import known_model, quantity
-from ..config import DEFAULT_SAVED_SEARCHES, DESIRABLE_BRANDS, config_file, data_dir, env, load_config
+from ..config import DEFAULT_SAVED_SEARCHES, DESIRABLE_BRANDS, config_file, data_dir, env, load_config, write_text
 from ..costs import cost_of, offer_for
 from ..db import Database
 from ..geo import Geo
 from ..market import monthly_quotes, quote_key
 from ..ranking import mark_copies, rank_item
+from ..sites.base import snapshot_path
 from ..utils.products import matches_query, query_words
 from ..utils.text import normalize
 from .security import protect, ui_token
 
+log = logging.getLogger(__name__)
 STATIC_DIR = Path(__file__).parent / "static"
 LIST_FIELDS = ("keywords", "exclude_keywords", "include_keywords")
 CATEGORY_FIELDS = ("name", "max_budget", "require_include", *LIST_FIELDS)
@@ -153,6 +154,7 @@ def read_settings() -> dict[str, Any]:
                                "batch_size", "max_description_chars")},
         "storage": _plain(doc.get("storage") or {}),
         "network": _plain(doc.get("network") or {}),
+        "schedule": {"every_minutes": pass_every(doc)},
     }
 
 
@@ -171,7 +173,10 @@ def _set_numbers(doc: CommentedMap, section: str, values: dict[str, Any], keys: 
 MAX_SAVED_QUERIES = 25  # modèles par recherche enregistrée (chacun = une recherche par site)
 LOOP_MIN_MINUTES = 30      # recherche en boucle : jamais plus souvent (rythme poli, risque de blocage)
 LOOP_DEFAULT_MINUTES = 60
-LOOP_TICK_S = 30           # le planificateur regarde toutes les 30 s si une recherche est due
+PASS_MIN_MINUTES = 60      # passage automatique : toutes les recherches de tous les sites, donc plus espacé
+FULL_PASS = "passage complet"
+LOOP_TICK_S = 30           # le planificateur regarde toutes les 30 s si une recherche ou un passage est dû
+HOUSEKEEPING_TICKS = 10    # messages en attente et sauvegarde du jour : toutes les 5 min
 
 
 def _read_json(path: Path) -> dict[str, Any]:
@@ -194,6 +199,14 @@ def loop_every(row: dict[str, Any]) -> int:
     """Intervalle d'une recherche en boucle, en minutes (au moins LOOP_MIN_MINUTES)."""
     value = _number(row.get("every"))
     return max(LOOP_MIN_MINUTES, int(value) if value is not None else LOOP_DEFAULT_MINUTES)
+
+
+def pass_every(config: dict[str, Any]) -> int | None:
+    """Intervalle du passage automatique, en minutes (au moins PASS_MIN_MINUTES) ; None s'il est coupé."""
+    value = _number((config.get("schedule") or {}).get("every_minutes"))
+    return max(PASS_MIN_MINUTES, int(value)) if value else None
+
+
 SAVED_SEARCH_CHOICES = {"condition": ("any", "used", "parts"), "delivery": ("ship",), "seller": ("particulier", "pro")}
 
 
@@ -317,12 +330,14 @@ def write_settings(new: dict[str, Any]) -> None:
                  nullable=("max_ads_per_run",))
     _set_numbers(doc, "storage", new.get("storage") or {}, ("seen_retention_days",))
     _set_numbers(doc, "network", new.get("network") or {}, ("access_denied_pause_hours",))
+    if "schedule" in new and (pass_every(new) or "schedule" in doc):  # pas de section ajoutée pour rien
+        doc.setdefault("schedule", CommentedMap())["every_minutes"] = pass_every(new)
 
     buffer = io.StringIO()
     yaml.dump(doc, buffer)
     text = buffer.getvalue()
     _yaml().load(text)  # le fichier écrit doit se relire
-    path.write_text(text, encoding="utf-8")
+    write_text(path, text)
 
 
 def _realistic(items: list[dict]) -> dict[str, Any] | None:
@@ -390,10 +405,13 @@ def _json_body() -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
-def _health(row: dict) -> dict:
-    """Résumé de santé d'un site pour /api/status (dernière récolte, nombre, dernière erreur, pause)."""
+def _health(name: str, health: dict[str, dict]) -> dict:
+    """Résumé de santé d'un site pour /api/status : dernière récolte, nombre, dernière erreur (et l'image de la page
+    reçue à la place des annonces, s'il y en a une), pause."""
+    row = health.get(name, {})
     return {"last_ok": row.get("last_ok"), "last_count": row.get("last_count"),
-            "last_error": row.get("last_error"), "paused_until": row.get("paused_until")}
+            "last_error": row.get("last_error"), "paused_until": row.get("paused_until"),
+            "snapshot": bool(row.get("last_error")) and snapshot_path(name).exists()}
 
 
 # Actions refusées en mode démo : elles contacteraient les vrais sites, Telegram / Discord ou l'IA payante.
@@ -403,7 +421,8 @@ LINK_HISTORY = 30  # analyses de liens gardées (onglet Analyse)
 
 
 def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
-    """`loops_enabled` : relance les recherches enregistrées « en boucle » tant que l'interface tourne."""
+    """`loops_enabled` : tant que l'interface tourne, lance les recherches « en boucle » et le passage automatique,
+    renvoie les messages en attente et fait la sauvegarde du jour."""
     app = Flask(__name__, static_folder=None)
     protect(app, ui_token(data_dir()))  # anti-CSRF, anti-rebinding DNS, jeton pour le réseau local
     started_with = _code_date()
@@ -508,15 +527,18 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
             items = db.search(status=status if status in ("analyzed", "rejected") else None, days=days,
                               only=only if only in ("favorite", "hidden") else None)
             cost = asyncio.run(db.cost_today())
+            last_pass = float(db.meta("last_pass") or 0)
         near = (request.args.get("near") or "").strip()
         config, center = prepare(items, near)
+        every = pass_every(config or {}) if loops["active"] else None
         cap = (config or {}).get("analyzer", {}).get("max_daily_cost_usd")  # config.yaml invalide : plafond absent
         home = str((config or {}).get("location", {}).get("home") or "")
         geo_state = "ok" if geo.ready else "erreur" if geo.error else "chargement" if center else "inactif"
         if near and geo.ready and geo.locate(near) is None:
             geo_state = "ville inconnue"
         return jsonify(ads=items, cost_today=round(cost, 4), cost_cap=cap, running=state["running"],
-                       error=state["error"], progress=progress.current.snapshot(), geo=geo_state, home=home)
+                       error=state["error"], progress=progress.current.snapshot(), geo=geo_state, home=home,
+                       next_pass=last_pass + every * 60 if every else None)
 
     @app.get("/api/progress")
     def run_progress():
@@ -767,115 +789,29 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
     # --- sauvegarde & restauration ------------------------------------------------
     @app.get("/api/backup")
     def backup_data():
-        """Archive ZIP : dealsniper.db (copie cohérente, même en cours d'écriture) et config.yaml (jamais .env)."""
-        db_path = data_dir() / "dealsniper.db"
-        cfg_path = config_path()
-        buf = io.BytesIO()
-        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-            if cfg_path.exists():
-                zf.write(cfg_path, arcname="config.yaml")
-            if db_path.exists():
-                with tempfile.TemporaryDirectory() as tmp:
-                    snap = Path(tmp) / "dealsniper.db"
-                    src, dst = sqlite3.connect(db_path), sqlite3.connect(snap)
-                    try:
-                        src.backup(dst)  # API de sauvegarde SQLite : cohérente même avec le journal WAL
-                    finally:
-                        dst.close()
-                        src.close()
-                    zf.write(snap, arcname="dealsniper.db")
-        buf.seek(0)
-        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-        return send_file(buf, mimetype="application/zip", as_attachment=True,
-                         download_name=f"dealsniper-backup-{stamp}.zip")
+        """Archive ZIP de la base et de config.yaml (jamais .env)."""
+        buffer = io.BytesIO()
+        backup.write(buffer)
+        buffer.seek(0)
+        return send_file(buffer, mimetype="application/zip", as_attachment=True,
+                         download_name=f"dealsniper-backup-{datetime.now():%Y%m%d-%H%M%S}.zip")
 
     @app.post("/api/restore")
     def restore_data():
-        """Restaure dealsniper.db et/ou config.yaml depuis une archive de sauvegarde (copie des actuels avant)."""
+        """Restaure la base et / ou config.yaml depuis une archive de sauvegarde (copie des actuels avant)."""
         from ..runlock import Busy, run_lock
 
         if state["running"] or check["running"]:
             return jsonify(ok=False, error="Impossible de restaurer pendant un passage ou une vérification."), 409
         raw = request.files["file"].read() if "file" in request.files else request.get_data()
-        if not raw:
-            return jsonify(ok=False, error="Aucun fichier ZIP reçu."), 400
         try:
-            zf = zipfile.ZipFile(io.BytesIO(raw))
-        except zipfile.BadZipFile:
-            return jsonify(ok=False, error="Archive ZIP invalide."), 400
-
-        restored: list[str] = []
-        backups: list[str] = []
-        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-        lock = run_lock(data_dir(), "une restauration")
-        try:
-            lock.acquire()  # aucun passage (même `watch` dans une autre fenêtre) pendant le remplacement
+            with run_lock(data_dir(), "une restauration"):  # aucun passage, même `watch` dans une autre fenêtre
+                restored, kept = backup.restore(raw)
         except Busy as exc:
             return jsonify(ok=False, error=str(exc)), 409
-
-        try:
-            with zf, tempfile.TemporaryDirectory() as tmp:
-                names = set(zf.namelist())
-                if not (names & {"config.yaml", "dealsniper.db"}):
-                    return jsonify(ok=False, error="L'archive ne contient ni config.yaml ni dealsniper.db."), 400
-
-                new_cfg_text: str | None = None
-                if "config.yaml" in names:
-                    try:
-                        new_cfg_text = zf.read("config.yaml").decode("utf-8")
-                        _yaml().load(new_cfg_text)
-                    except Exception as exc:
-                        return jsonify(ok=False, error=f"config.yaml invalide dans l'archive : {exc}"), 400
-
-                new_db_path: Path | None = None
-                if "dealsniper.db" in names:
-                    new_db_path = Path(tmp) / "dealsniper.db"
-                    new_db_path.write_bytes(zf.read("dealsniper.db"))
-                    try:
-                        conn = sqlite3.connect(new_db_path)
-                        try:
-                            check_row = conn.execute("PRAGMA integrity_check").fetchone()
-                            tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-                        finally:
-                            conn.close()
-                    except sqlite3.DatabaseError as exc:
-                        return jsonify(ok=False, error=f"Base dealsniper.db illisible : {exc}"), 400
-                    if not check_row or check_row[0] != "ok" or "seen" not in tables:
-                        return jsonify(ok=False, error="Base dealsniper.db invalide ou corrompue."), 400
-
-                if new_cfg_text is not None:
-                    cfg_path = config_path()
-                    if cfg_path.exists():
-                        bak = cfg_path.with_name(f"config.{stamp}.bak.yaml")
-                        shutil.copyfile(cfg_path, bak)
-                        backups.append(bak.name)
-                    cfg_path.write_text(new_cfg_text, encoding="utf-8")
-                    restored.append("config.yaml")
-
-                if new_db_path is not None:
-                    db_path = data_dir() / "dealsniper.db"
-                    db_path.parent.mkdir(parents=True, exist_ok=True)
-                    if db_path.exists():
-                        bak = db_path.with_name(f"dealsniper.{stamp}.bak.db")
-                        src, dst = sqlite3.connect(db_path), sqlite3.connect(bak)
-                        try:
-                            src.backup(dst)  # copie cohérente (journal WAL compris)
-                        finally:
-                            dst.close()
-                            src.close()
-                        backups.append(bak.name)
-                    # Contenu remplacé par l'API de sauvegarde SQLite (pas de copie de fichier) : sûr même si
-                    # l'interface a la base ouverte au même moment, journal WAL compris (Windows notamment).
-                    src, dst = sqlite3.connect(new_db_path), sqlite3.connect(db_path)
-                    try:
-                        src.backup(dst)
-                    finally:
-                        dst.close()
-                        src.close()
-                    restored.append("dealsniper.db")
-        finally:
-            lock.release()
-        return jsonify(ok=True, restored=restored, backups=backups)
+        except backup.BadBackup as exc:
+            return jsonify(ok=False, error=str(exc)), 400
+        return jsonify(ok=True, restored=restored, backups=kept)
 
     @app.get("/api/image/<uid>")
     def ad_image(uid: str):
@@ -897,12 +833,17 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
     def status():
         """Ce qui empêcherait Deal Sniper de fonctionner : clés manquantes, sites ignorés."""
         from ..engine import SITE_LABELS
-        from ..notifier import Notifier
+        from ..notifier import OUTBOX_HOURS, Notifier
         from ..sites import load_sites, skipped
 
+        channels = Notifier().channels
+        with database() as db:  # messages refusés ou en attente : sinon, seule la fenêtre noire le disait
+            problems = {channel: db.meta(f"notif:{channel}") for channel in channels}
+            waiting = len(db.waiting_messages(OUTBOX_HOURS))
         report: dict[str, Any] = {"demo": demo, "restart_needed": _code_date() > started_with,
-                                  "anthropic": bool(env("ANTHROPIC_API_KEY")),
-                                  "channels": Notifier().channels,
+                                  "anthropic": bool(env("ANTHROPIC_API_KEY")), "channels": channels,
+                                  "channel_problems": {c: why for c, why in problems.items() if why},
+                                  "waiting_messages": waiting,
                                   "sites": [], "error": None, "ai_enabled": True}
         try:
             config = current_config()
@@ -910,14 +851,24 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
             loaded = load_sites(config)
             with database() as db:
                 health = db.site_health()
-            report["sites"] = [{"name": s.name, "label": s.label, "ok": True, **_health(health.get(s.name, {}))}
+            report["sites"] = [{"name": s.name, "label": s.label, "ok": True, **_health(s.name, health)}
                                for s in loaded] + [
                 {"name": name, "label": SITE_LABELS.get(name, name.capitalize()), "ok": False, "reason": reason,
-                 **_health(health.get(name, {}))}
+                 **_health(name, health)}
                 for name, reason in skipped]
         except Exception as exc:  # config.yaml illisible : affiché tel quel
             report["error"] = str(exc)
         return jsonify(report)
+
+    @app.get("/api/sites/<site_name>/page")
+    def site_page(site_name: str):
+        """Image de la page reçue quand le site n'a rien donné : vérification, connexion demandée, panne."""
+        from ..engine import SITE_LABELS
+
+        path = snapshot_path(site_name)
+        if site_name not in SITE_LABELS or not path.exists():
+            return jsonify(error="Pas d'image pour ce site"), 404
+        return send_file(path, mimetype="image/png", max_age=0)
 
     @app.post("/api/sites/<site_name>/unpause")
     def unpause_site(site_name: str):
@@ -939,6 +890,10 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
         from ..notifier import Notifier
 
         updated = write_secrets(_json_body())
+        with database() as db:  # clé changée : le refus de l'ancienne ne compte plus
+            for channel in ("telegram", "discord"):
+                if any(name.startswith(channel.upper()) for name in updated):
+                    db.set_meta(f"notif:{channel}", "")
         return jsonify(ok=True, updated=updated, anthropic=bool(env("ANTHROPIC_API_KEY")),
                        channels=Notifier().channels)
 
@@ -1151,7 +1106,7 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
         label, queries, prepare = built
         return start_run(prepare, label, queries)
 
-    # ---------- Recherches enregistrées en boucle ----------
+    # ---------- Recherches en boucle et passage automatique ----------
     loops_file = data_dir() / "saved_loops.json"
     loops: dict[str, Any] = {"active": False, "last": _read_json(loops_file), "current": None}
 
@@ -1163,15 +1118,18 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
         return [r for r in rows if isinstance(r, dict) and r.get("loop") and r.get("name") and r.get("queries")]
 
     def loop_tick(now: float | None = None) -> str | None:
-        """Lance la recherche en boucle la plus en retard, si elle est due et que rien d'autre ne tourne.
+        """Lance ce qui a le plus de retard (recherche en boucle ou passage automatique), si rien d'autre ne tourne.
         Renvoie son nom (ou None)."""
         from ..runlock import Busy, run_lock
 
         now = time.time() if now is None else now
         if state["running"] or check["running"]:
             return None
-        due = [(float(loops["last"].get(r["name"]) or 0), r) for r in loop_rows()]
-        due = [(last, r) for last, r in due if now - last >= loop_every(r) * 60]
+        waiting = [(float(loops["last"].get(r["name"]) or 0), loop_every(r), r) for r in loop_rows()]
+        if every := pass_every(current_config()):
+            with database() as db:  # un passage lancé à la main, ici ou en ligne de commande, compte aussi
+                waiting.append((float(db.meta("last_pass") or 0), every, None))
+        due = [(last, row) for last, minutes, row in waiting if now - last >= minutes * 60]
         if not due:
             return None
         try:  # surveillance continue ou autre fenêtre en plein passage : on attend le prochain tour
@@ -1180,6 +1138,12 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
         except Busy:
             return None
         _, row = min(due, key=lambda item: item[0])
+        if row is None:
+            if launch():
+                return None
+            with database() as db:  # noté tout de suite : un passage qui échoue ne repart pas toutes les 30 s
+                db.set_meta("last_pass", str(now))
+            return FULL_PASS
         built = build_search(dict(row), loop=True)
         if built is None:
             return None
@@ -1191,18 +1155,31 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
         _write_json(loops_file, loops["last"])
         return row["name"]
 
+    def housekeeping() -> None:
+        """Même sans passage : messages en attente renvoyés dès que la connexion revient, sauvegarde du jour."""
+        from ..notifier import enabled, resend
+
+        if enabled(current_config()):
+            resend()
+        backup.daily()
+
     def loop_scheduler() -> None:
-        while True:
+        for turn in itertools.count():
             time.sleep(LOOP_TICK_S)
             try:
                 loop_tick()
             except Exception as exc:  # le planificateur ne doit jamais s'arrêter
-                state["error"] = f"Recherche en boucle : {exc}"[:200]
+                state["error"] = f"Recherche automatique : {exc}"[:200]
+            if turn % HOUSEKEEPING_TICKS == 0:
+                try:
+                    housekeeping()
+                except Exception as exc:
+                    log.warning("Messages en attente ou sauvegarde du jour : %s", exc)
 
     if loops_enabled and not demo:
         loops["active"] = True
         threading.Thread(target=loop_scheduler, daemon=True, name="saved-loops").start()
-    app.extensions["loop_tick"] = loop_tick  # tests
+    app.extensions.update(loop_tick=loop_tick, housekeeping=housekeeping)  # tests
 
     @app.get("/api/saved-loops")
     def saved_loops():
@@ -1236,10 +1213,13 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
 
     @app.post("/api/test-notif")
     def test_notif():
-        from ..notifier import Notifier, demo_ad
+        from ..notifier import LABELS, Notifier, demo_ad
 
-        notifier = Notifier()
-        ok = bool(notifier.channels) and notifier.send_ad(demo_ad())
-        return jsonify(ok=ok)
+        notifier = Notifier(keep=False)  # un essai raté se voit tout de suite, il ne repart pas plus tard
+        if not notifier.channels:
+            return jsonify(ok=False, error="aucune clé Telegram ou Discord (Réglages → État de l'installation)")
+        ok = notifier.send_ad(demo_ad())
+        problems = " ; ".join(f"{LABELS[channel]} : {why}" for channel, why in notifier.problems.items())
+        return jsonify(ok=ok and not problems, error=problems)
 
     return app

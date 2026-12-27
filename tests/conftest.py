@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from dealsniper.config import data_dir, load_config  # noqa: E402
 from dealsniper.db import Database  # noqa: E402
+from dealsniper.engine import CANCEL  # noqa: E402
 from dealsniper.models import Ad  # noqa: E402
 from dealsniper.web.app import create_app  # noqa: E402
 
@@ -25,6 +26,7 @@ def isolated_env(tmp_path, monkeypatch):
     for var in secrets:
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setattr("dealsniper.notifier._pause", lambda s: None)
+    CANCEL.clear()  # un test a pu cliquer sur « Annuler »
 
 
 @pytest.fixture

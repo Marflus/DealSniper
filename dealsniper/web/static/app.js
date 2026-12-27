@@ -342,6 +342,15 @@ function followRun() {
   if (!runPoll) runPoll = setInterval(pollProgress, 1500);
 }
 
+const clock = (date) => new Date(date).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+
+// Passage automatique (Réglages → Fonctionnement) : heure du prochain, au survol du bouton et sous le réglage.
+function showNextPass(at) {
+  const time = at ? clock(Math.max(at * 1000, Date.now())) : "";
+  $("#run").title = time ? `Prochain passage automatique vers ${time}` : "";
+  $("#s-auto-next").textContent = time ? `Prochain vers ${time}. ` : "";
+}
+
 async function loadAds() {
   try {
     const serverStatus = status === "fav" || status === "hidden" ? "" : status;  // favoris / masquées : tri local
@@ -352,6 +361,7 @@ async function loadAds() {
     const data = await api(`/api/ads?status=${encodeURIComponent(serverStatus)}&days=${days}&only=${only}${nearParam()}`);
     geoState = data.geo;
     allAds = data.ads;
+    showNextPass(data.next_pass);
     applyStatus(data);
     if (data.running && !searchPoll) followRun();  // la recherche ponctuelle a son propre suivi
     renderSiteChips(new Set(allAds.map((a) => a.source).filter(Boolean)));
@@ -1081,6 +1091,7 @@ $("#reset-filters").addEventListener("click", () => {
 
 // Pendant un passage, « Lancer » devient « Annuler » (en haut et dans l'onglet Recherche).
 function setRunning(on) {
+  if (running && !on) loadStatus();  // un site s'est peut-être mis en pause, un message est peut-être resté en attente
   running = !!on;
   $("#run").classList.toggle("danger", running);
   $("#run").textContent = running ? "■ Annuler le passage" : "▶ Lancer un passage";
@@ -1114,6 +1125,87 @@ function quickSearchCriteria() {
   };
 }
 
+// ---------- Recherche reprise depuis l'adresse d'une page de résultats ----------
+// Collée à la place des mots, ses critères sont repris. Rien n'est chargé : tout est écrit dans l'adresse.
+const SITE_URL_RE = /(?:^|\.)(ebay|leboncoin|vinted|facebook)\.[a-z.]+$/;
+const AD_PATH_RE = /^\/(?:itm|items|ad|marketplace\/item)\/|\/\d{6,}\.htm/;
+const URL_CRITERIA = {
+  // locations=Lyon_69003__45.76_4.85_5000_20000 : ville, coordonnées, taille de la ville puis rayon choisi (mètres)
+  leboncoin(p) {
+    const [min, max] = p("price").split("-");
+    const [place, area] = p("locations").split(",")[0].split("__");
+    const zip = /_(\d{5})$/.exec(place);
+    return { words: p("text"), min_price: min, max_price: max, delivery: p("shippable") === "1" ? "ship" : "",
+      seller: { private: "particulier", pro: "pro" }[p("owner_type")],
+      near: area ? (zip ? zip[1] : place.replace(/^p_/, "").replace(/_/g, " ")) : "",
+      km: area ? String(Math.ceil(Number(area.split("_").slice(2).pop()) / 1000) || "") : "" };
+  },
+  vinted: (p) => ({ words: p("search_text"), min_price: p("price_from"), max_price: p("price_to") }),
+  ebay(p) {
+    const codes = p("LH_ItemCondition").split(/\D+/);
+    const parts = codes.includes("7000"), used = codes.some((c) => /^(4|2750|[3-6]000)$/.test(c));
+    return { words: p("_nkw"), min_price: p("_udlo"), max_price: p("_udhi"),
+      condition: parts && !used ? "parts" : used && !parts ? "used" : "any" };
+  },
+  facebook: (p) => ({ words: p("query"), min_price: p("minPrice"), max_price: p("maxPrice"),
+    delivery: p("deliveryMethod") === "shipping" ? "ship" : "" }),
+};
+
+// null : ce n'est pas l'adresse d'un site connu ; { ad: true } : le lien d'une annonce, pas d'une recherche.
+function searchFromUrl(text) {
+  let url;
+  try { url = new URL(text.trim()); } catch (e) { return null; }
+  const site = (SITE_URL_RE.exec(url.hostname) || [])[1];
+  if (!site) return null;
+  if (AD_PATH_RE.test(url.pathname)) return { site, ad: true };
+  const found = URL_CRITERIA[site]((name) => (url.searchParams.get(name) || "").trim());
+  const words = found.words.replace(/"/g, " ").split(/\s+/).filter(Boolean);  // « ps5 -boite » : « -mot » exclut
+  const price = (value) => (Number(value) > 0 ? String(Math.round(Number(value))) : "");
+  return { ...found, site, query: words.filter((w) => !w.startsWith("-")).join(" "),
+    exclude: words.filter((w) => /^-./.test(w)).map((w) => w.slice(1)),
+    min_price: price(found.min_price), max_price: price(found.max_price) };
+}
+
+// Remplit les champs `field(critère)` ; ceux que l'adresse ne précise pas gardent leur valeur.
+function fillCriteria(found, field) {
+  ["min_price", "max_price", "condition", "delivery", "seller", "near", "km"].forEach((key) => {
+    if (!found[key]) return;
+    field(key).value = found[key];
+    field(key).dispatchEvent(new Event("change", { bubbles: true }));
+  });
+}
+const urlSummary = (found) => [`« ${found.query} »`, found.max_price ? `jusqu'à ${euros(found.max_price)}` : "",
+  found.near ? `autour de ${found.near}` : ""].filter(Boolean).join(", ");
+
+// Adresse collée : la reprend, ou dit pourquoi ce n'est pas possible. Renvoie false si ce n'en est pas une.
+function useSearchUrl(text, apply) {
+  const found = searchFromUrl(text);
+  if (!found) return false;
+  if (found.ad) {
+    $("#link-url").value = text.trim();
+    showTab("analyze");
+    toast("C'est le lien d'une annonce : le voici dans l'onglet Analyse");
+  } else if (!found.query) toast(`Pas de mots recherchés dans cette adresse ${siteName(found.site)}`);
+  else {
+    apply(found);
+    toast(`Recherche ${siteName(found.site)} reprise : ${urlSummary(found)}`);
+  }
+  return true;
+}
+
+const QS_FIELDS = { min_price: "#qs-min", max_price: "#qs-price", condition: "#qs-condition", delivery: "#qs-delivery",
+  seller: "#qs-seller", near: "#qs-near", km: "#qs-km" };
+$("#qs-query").addEventListener("input", (e) => {
+  const used = useSearchUrl(e.target.value, (found) => {
+    ["#qs-min", "#qs-price"].forEach((id) => { $(id).value = ""; });  // prix de la recherche précédente
+    $("#qs-condition").value = "any";
+    $("#qs-exclude").value = found.exclude.join(", ");
+    fillCriteria(found, (key) => $(QS_FIELDS[key]));
+    e.target.value = found.query;
+  });
+  if (used && /^https?:/.test(e.target.value)) e.target.value = "";  // lien d'annonce, ou adresse sans mots
+});
+
 // Lance une recherche ponctuelle (un terme, ou les modèles d'une recherche enregistrée) et suit son avancement.
 async function launchSearch(payload, label) {
   if (running) return toast("Un passage est déjà en cours.");
@@ -1144,8 +1236,9 @@ $("#quick-search").addEventListener("submit", (e) => {
 // Choix des sites de la recherche ponctuelle : ceux qui sont prêts (aucun coché = tous).
 function renderSearchSites(sites) {
   const ready = sites.filter((s) => s.ok && s.name);
+  const chosen = new Set(quickSearchCriteria().sites);  // gardés quand la liste est rafraîchie
   $("#qs-sites").innerHTML = ready.length
-    ? ready.map((s) => `<button type="button" class="chip" data-site="${esc(s.name)}">${siteLogo(s.name, 14)} ${esc(s.label)}</button>`).join("")
+    ? ready.map((s) => `<button type="button" class="chip ${chosen.has(s.name) ? "on" : ""}" data-site="${esc(s.name)}">${siteLogo(s.name, 14)} ${esc(s.label)}</button>`).join("")
     : `<span class="muted">Aucun site prêt</span>`;
 }
 $("#qs-sites").addEventListener("click", (e) => {
@@ -1271,8 +1364,9 @@ document.addEventListener("click", (e) => {
 $("#search-results").addEventListener("click", onAdAction);
 
 $("#test-notif").addEventListener("click", async () => {
-  const data = await api("/api/test-notif", { method: "POST" }).catch(() => ({ ok: false }));
-  toast(data.ok ? "Notification envoyée ✅" : "Échec : vérifiez TELEGRAM_* / DISCORD_* dans .env ❌");
+  const data = await api("/api/test-notif", { method: "POST" }).catch((e) => ({ ok: false, error: e.message }));
+  toast(data.ok ? "Notification envoyée ✅" : `❌ ${data.error}`);
+  loadStatus();
 });
 
 // ---------- Réglages : composants ----------
@@ -1307,7 +1401,15 @@ document.addEventListener("focusout", (e) => { if (e.target.matches?.(".tag-inpu
 document.addEventListener("paste", (e) => {
   if (!e.target.matches(".tag-input")) return;
   e.preventDefault();
-  addTags(e.target.closest(".tags"), e.clipboardData.getData("text").replace(/\n/g, ","));
+  const box = e.target.closest(".tags"), text = e.clipboardData.getData("text");
+  const card = box.matches('[data-s="queries"]') && box.closest("[data-saved]");
+  if (card && useSearchUrl(text, (found) => {  // modèles d'une recherche enregistrée : adresse d'une recherche d'un site
+    addTags(box, found.query);
+    addTags(card.querySelector('[data-s="exclude"]'), found.exclude.join(","));
+    fillCriteria(found, (key) => card.querySelector(`[data-s="${key}"]`));
+    markDirty();
+  })) return;
+  addTags(box, text.replace(/\n/g, ","));
 });
 document.addEventListener("click", (e) => {
   if (e.target.matches("[data-untag]")) { e.target.closest(".tag").remove(); markDirty(); }
@@ -1576,6 +1678,11 @@ async function loadSettings() {
   updateCostEstimate();
   $("#s-retention").value = (settings.storage || {}).seen_retention_days ?? 90;
   $("#s-pause").value = (settings.network || {}).access_denied_pause_hours ?? 6;
+  const every = String((settings.schedule || {}).every_minutes ?? "");
+  if (![...$("#s-auto").options].some((o) => o.value === every)) {  // autre durée écrite à la main dans config.yaml
+    $("#s-auto").add(new Option(`Toutes les ${every} min`, every));
+  }
+  $("#s-auto").value = every;
   syncRanges();
   savedSnapshot = JSON.stringify(collectSettings());
   markDirty();
@@ -1832,6 +1939,7 @@ function collectSettings() {
                 batch_size: $("#a-batch").value, max_description_chars: $("#a-desc").value },
     storage: { seen_retention_days: $("#s-retention").value },
     network: { access_denied_pause_hours: $("#s-pause").value },
+    schedule: { every_minutes: $("#s-auto").value },
   };
 }
 
@@ -2168,6 +2276,33 @@ async function loadStats() {
 $("#st-days").addEventListener("change", loadStats);
 
 // ---------- État de l'installation ----------
+const CHANNEL_NAMES = { telegram: "Telegram", discord: "Discord" };
+
+// Un message refusé ou resté en attente doit se voir ici, pas seulement dans la fenêtre noire.
+function channelsItem({ channels, channel_problems, waiting_messages }) {
+  if (!channels.length) {
+    return { ok: false, short: "Pas de notifications",
+      text: "Aucune notification : ajoutez TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID (ou DISCORD_WEBHOOK_URL) ci-dessous" };
+  }
+  const problems = Object.entries(channel_problems || {}).map(([name, why]) => `${CHANNEL_NAMES[name]} : ${why}`).join(" · ");
+  const waiting = waiting_messages ? ` · ${plural(waiting_messages, "message")} en attente, renvoyé${waiting_messages > 1 ? "s" : ""} automatiquement` : "";
+  return { ok: !problems, short: "Notifications en panne", key: problems,
+    text: (problems || `Notifications : ${channels.map((name) => CHANNEL_NAMES[name]).join(" + ")}`) + waiting };
+}
+
+function siteItem(site) {
+  if (!site.ok) return { ok: false, text: `${site.label} ignoré : ${site.reason}`, short: `${site.label} inactif` };
+  const paused = !!site.paused_until && new Date(site.paused_until) > new Date();
+  const parts = [site.last_ok
+    ? `dernière récolte ${timeAgo(site.last_ok)}${site.last_count != null ? `, ${plural(site.last_count, "annonce")}` : ""}`
+    : "rien récolté pour l'instant"];
+  if (site.last_error) parts.push(`dernier passage : ${site.last_error}`);
+  if (paused) parts.push(`en pause jusqu'à ${clock(site.paused_until)}`);
+  return { ok: !site.last_error && !paused, text: `${site.label} : ${parts.join(" · ")}`,
+    short: `${site.label} ${paused ? "en pause" : "en erreur"}`, key: `${site.name} : ${site.last_error}`,
+    site: site.name, paused, page: site.snapshot };
+}
+
 async function loadStatus() {
   const s = await api("/api/status").catch(() => null);
   if (!s) return;
@@ -2180,19 +2315,13 @@ async function loadStatus() {
       ? { ok: true, text: "Mode sans IA : tri et estimation par la cote du marché (aucune clé Anthropic requise)" }
       : { ok: s.anthropic, text: s.anthropic ? "Clé Anthropic présente : les annonces sont notées par l'IA"
           : "Clé Anthropic manquante : collez-la ci-dessous, ou passez en mode sans IA (Réglages → Budget IA)", short: "Clé IA manquante" },
-    { ok: s.channels.length > 0, text: s.channels.length ? `Notifications : ${s.channels.join(" + ")}`
-      : "Aucune notification : ajoutez TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID (ou DISCORD_WEBHOOK_URL) dans .env", short: "Pas de notifications" },
-    ...s.sites.map((site) => {
-      if (!site.ok) return { ok: false, text: `${site.label} ignoré : ${site.reason}`, short: `${site.label} inactif`, why: site.reason };
-      const last = site.last_ok ? `dernière récolte ${timeAgo(site.last_ok)}${site.last_count != null ? ` · ${site.last_count} annonces` : ""}` : "jamais récolté encore";
-      const broken = site.last_error ? ` — ⚠️ dernière erreur : ${site.last_error}` : "";
-      const isPaused = site.paused_until && new Date(site.paused_until) > new Date();
-      const pausedText = isPaused ? ` [en pause jusqu'à ${new Date(site.paused_until).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}]` : "";
-      return { ok: !site.last_error && !isPaused, text: `${site.label} : ${last}${broken}${pausedText}`, short: isPaused ? `${site.label} en pause` : `${site.label} en erreur`, why: site.last_error, site: site.name, isPaused };
-    }),
+    channelsItem(s),
+    ...s.sites.map(siteItem),
   ];
   if (s.error) items.push({ ok: false, text: `config.yaml illisible : ${s.error}` });
-  $("#status-list").innerHTML = items.map((i) => `<li class="${i.ok ? "ok" : "ko"}">${i.ok ? "✓" : "⚠"} ${esc(i.text)}${i.isPaused ? ` <button class="link small" data-unpause-site="${esc(i.site)}">Réessayer</button>` : ""}</li>`).join("");
+  $("#status-list").innerHTML = items.map((i) => `<li class="${i.ok ? "ok" : "ko"}">${i.ok ? "✓" : "⚠"} ${esc(i.text)}
+    ${i.page ? `<a class="small" href="/api/sites/${encodeURIComponent(i.site)}/page" target="_blank" rel="noopener">Voir la page reçue</a>` : ""}
+    ${i.paused ? `<button class="link small" data-unpause-site="${esc(i.site)}">Réessayer</button>` : ""}</li>`).join("");
   $("#status-list").querySelectorAll("[data-unpause-site]").forEach((btn) => {
     btn.addEventListener("click", async (e) => {
       e.preventDefault();
@@ -2206,7 +2335,7 @@ async function loadStatus() {
 
   // Bandeau sur l'onglet Annonces : seulement les problèmes, masquable.
   const problems = items.filter((i) => !i.ok);
-  const key = problems.map((p) => p.text).join("|");
+  const key = problems.map((p) => p.key || p.text).join("|");  // sans « il y a 3 h » : masqué, il ne revient pas tout seul
   $("#setup").hidden = !problems.length || store.get("setup-hidden", "") === key;
   // Bandeau compact : une pastille par problème (détail au survol), lien vers Réglages.
   $("#setup").innerHTML = `<span class="setup-title">⚠ À régler</span>
@@ -2391,4 +2520,5 @@ showSettingsSection(store.get("set", "set-notif"));
 showTab(store.get("tab", "ads"));
 loadAds().then(restoreLastSearch).catch(() => {});
 setInterval(loadAds, 60000);
+setInterval(loadStatus, 300000);
 refreshLoops();  // pastille de l'onglet Enregistrées si une boucle tourne

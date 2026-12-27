@@ -22,13 +22,16 @@ from ..http import PoliteClient
 from ..models import Ad
 from ..utils.prices import parse_amount
 from ..utils.text import clean_html
-from .base import Site, link_image
+from .base import Site, SiteProblem, link_image
 
 log = logging.getLogger(__name__)
 
 _ITEM_ID_RE = re.compile(r"/marketplace/item/(\d+)")
 _PRICE_LINE_RE = re.compile(r"^(?:gratuit|free|[\d\s\u00a0\u202f.,]+\s*(?:€|eur)|(?:€|eur)\s*[\d\s\u00a0\u202f.,]+)$", re.I)
 _AMOUNT_RE = re.compile(r"[\d\s\u00a0\u202f.,]+")
+_LOGIN_URL_RE = re.compile(r"facebook\.com/(?:login|checkpoint)")
+LOGIN_NEEDED = ("Facebook demande de se connecter : dans config.yaml (sites → facebook), mettez headless: false, "
+                "lancez un passage, connectez-vous dans la fenêtre qui s'ouvre, puis remettez true")
 
 
 def _parse_card(lines: list[str], default_city: str) -> tuple[str, float | None, str]:
@@ -82,6 +85,8 @@ class FacebookMarketplaceSite(Site):
             page = await context.new_page()
 
             for search in self.cfg["searches"]:
+                if self.problem:
+                    break
                 query = search["query"]
                 want = int(search.get("limit", limit))
                 url = (
@@ -95,10 +100,9 @@ class FacebookMarketplaceSite(Site):
                 if search.get("days") is not None:
                     url += f"&daysSinceListed={int(search['days'])}"
 
-                try:
-                    await page.goto(url, wait_until="domcontentloaded", timeout=30000)
-                except Exception as exc:
-                    log.warning("Facebook : recherche « %s » interrompue (%s).", query, exc)
+                status = await self.open_page(page, url, query)
+                if status is None:
+                    self.report(query, 0)
                     continue
 
                 await page.wait_for_timeout(3000)
@@ -151,12 +155,21 @@ class FacebookMarketplaceSite(Site):
                     )
                     count += 1
 
+                self.note_page(status, len(links))
+                if not links and await self._asks_login(page):  # toutes les recherches donneraient la même page
+                    self.problem = SiteProblem(LOGIN_NEEDED)
                 log.info("Facebook : %d annonce(s) trouvée(s) pour « %s »", count, query)
                 self.report(query, count)
                 await asyncio.sleep(random.uniform(2.0, 3.5))
 
+            if self.problem or not ads:
+                await self.snapshot(page)
             await context.close()
         return ads
+
+    async def _asks_login(self, page: Any) -> bool:
+        """Page de connexion ou de contrôle du compte à la place des annonces."""
+        return bool(_LOGIN_URL_RE.search(page.url)) or await page.locator('input[name="pass"]').count() > 0
 
     async def fetch_detail(self, http: PoliteClient, ad: Ad) -> Ad:
         async with async_playwright() as p:

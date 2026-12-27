@@ -86,6 +86,8 @@ class VintedSite(Site):
             page = await context.new_page()
 
             for search in self.cfg["searches"]:
+                if self.problem:
+                    break
                 query = search["query"]
                 want = int(search.get("limit", limit))
                 # Pages strictement nécessaires : 96 annonces = 1 seule page (pas de requête en plus)
@@ -102,10 +104,8 @@ class VintedSite(Site):
                     if search.get("max_price") is not None:
                         url += f"&price_to={int(search['max_price'])}"
 
-                    try:
-                        await page.goto(url, wait_until="domcontentloaded", timeout=30000)
-                    except Exception as exc:
-                        log.warning("Vinted : page %d de « %s » interrompue (%s).", page_num, query, exc)
+                    status = await self.open_page(page, url, query)
+                    if status is None:
                         break
 
                     await page.wait_for_timeout(2500)
@@ -159,6 +159,7 @@ class VintedSite(Site):
                         count += 1
                         added_page += 1
 
+                    self.note_page(status, len(links))
                     if added_page == 0:
                         break
                     if page_num < max_pages and count < want:
@@ -168,6 +169,8 @@ class VintedSite(Site):
                 self.report(query, count)
                 await asyncio.sleep(random.uniform(2.0, 4.0))
 
+            if self.problem or not ads:
+                await self.snapshot(page)
             await context.close()
         return ads
 

@@ -48,6 +48,12 @@ CREATE TABLE IF NOT EXISTS purchases (
     sold_at TEXT, sold_price REAL, notes TEXT,
     hours_spent REAL                  -- temps passé (réparation + revente) pour le €/h
 );
+-- Messages qui n'ont pas pu partir (Telegram, Discord ou connexion en panne) : renvoyés plus tard (notifier.resend).
+CREATE TABLE IF NOT EXISTS outbox (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, channel TEXT NOT NULL, payload TEXT NOT NULL, added_at TEXT NOT NULL
+);
+-- Petits états à garder d'un lancement à l'autre (dernier refus de Telegram…).
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
 # Colonnes ajoutées après la première version (bases existantes mises à jour à l'ouverture).
@@ -61,6 +67,7 @@ ITEM_COLUMNS = "data, status, score, notified, seen_at, reason, favorite, hidden
 KEPT_DATA = ("price_drop", "price_ref", "market_deep", "image_checked_at")
 PURCHASE_FIELDS = ("title", "buy_price", "repair_cost", "estimated_resale", "sold_at", "sold_price", "notes",
                    "bought_at", "hours_spent")
+PRICE_DAYS = 365  # mémoire des prix vus, plus longue que celle des annonces
 
 
 def _now() -> datetime:
@@ -91,7 +98,8 @@ def _item(row: tuple) -> dict:
 class Database:
     def __init__(self, path: Path):
         path.parent.mkdir(parents=True, exist_ok=True)
-        self._conn = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
+        # 20 s d'attente si l'autre programme (passage, interface) écrit : sinon « database is locked » au bout de 5 s
+        self._conn = sqlite3.connect(path, timeout=20, check_same_thread=False, isolation_level=None)
         self._conn.execute("PRAGMA journal_mode=WAL")    # lectures/écritures sans blocage
         self._conn.execute("PRAGMA synchronous=NORMAL")  # ménage la carte SD d'un Raspberry Pi
         self._conn.executescript(SCHEMA)
@@ -263,6 +271,29 @@ class Database:
                 self._sql(f"UPDATE seen SET {column} = ? WHERE uid = ?", (int(bool(marks[column])), uid))
         return True
 
+    # --- messages en attente, petits états --------------------------------------------
+    def keep_message(self, channel: str, payload: dict) -> None:
+        self._sql("INSERT INTO outbox (channel, payload, added_at) VALUES (?, ?, ?)",
+                  (channel, _dumps(payload), _stamp()))
+
+    def waiting_messages(self, max_hours: float) -> list[tuple[int, str, dict, str]]:
+        """(numéro, canal, message, date) des messages en attente, dans l'ordre ; les trop vieux sont abandonnés."""
+        self._sql("DELETE FROM outbox WHERE added_at < ?", (_stamp(-timedelta(hours=max_hours)),))
+        return [(number, channel, json.loads(payload), added_at) for number, channel, payload, added_at in
+                self._sql("SELECT id, channel, payload, added_at FROM outbox ORDER BY id")]
+
+    def drop_message(self, number: int) -> None:
+        self._sql("DELETE FROM outbox WHERE id = ?", (number,))
+
+    def meta(self, key: str) -> str:
+        rows = self._sql("SELECT value FROM meta WHERE key = ?", (key,))
+        return rows[0][0] if rows else ""
+
+    def set_meta(self, key: str, value: str) -> None:
+        """N'écrit que si la valeur change."""
+        if self.meta(key) != value:
+            self._sql("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", (key, value))
+
     # --- achats ---------------------------------------------------------------------
     def add_purchase(self, values: dict) -> int:
         fields = ["uid", "url", "source", "category", "model", *PURCHASE_FIELDS]
@@ -327,16 +358,16 @@ class Database:
     def record_price_drops(self, prices: dict[str, float], min_drop: float,
                            reprice: Callable[[dict], dict | None] | None = None) -> list[dict]:
         """Prix du jour des annonces déjà vues, à la baisse comme à la hausse ; renvoie les baisses à signaler :
-        {uid, title, status, score, margin, from, to, pct}.
+        {uid, title, status, score, margin, from, to, pct, favorite, hidden}.
 
         Une baisse compte à partir de `min_drop` € ou de 10 % (3 € au moins), cumulée depuis le dernier prix signalé :
         trois petites baisses de 5 € finissent par alerter. `reprice` : recalcule l'analyse au nouveau prix."""
         if not prices:
             return []
-        rows = self._sql(f"SELECT uid, data, status, score FROM seen WHERE uid IN ({_marks(len(prices))})",
-                         tuple(prices))
+        rows = self._sql("SELECT uid, data, status, score, favorite, hidden FROM seen "
+                         f"WHERE uid IN ({_marks(len(prices))})", tuple(prices))
         drops, updates = [], []
-        for uid, data, status, score in rows:
+        for uid, data, status, score, favorite, hidden in rows:
             ad = json.loads(data or "{}")
             old, new = ad.get("price"), prices[uid]
             if old is None or new is None or abs(new - old) < 0.01:
@@ -359,6 +390,7 @@ class Database:
             updates.append((_dumps(ad), score, uid))
             if notable:
                 drops.append({"uid": uid, "title": ad.get("title", ""), "status": status, "score": score,
+                              "favorite": bool(favorite), "hidden": bool(hidden),
                               "url": ad.get("url", ""), "from": ref, "to": new, "pct": round(100 * fall / ref),
                               "margin": (ad.get("analysis") or {}).get("marge_nette_estimee")})
         self._many("UPDATE seen SET data = ?, score = ? WHERE uid = ?", updates)
@@ -484,10 +516,12 @@ class Database:
         return [Ad.from_dict(json.loads(data)) for (data,) in rows]
 
     async def forget_older_than(self, days: int) -> None:
-        """Oublie les vieilles annonces (sauf les favoris) et les vieux prix observés."""
+        """Oublie les vieilles annonces (sauf les favoris). Les prix vus, quelques octets chacun, restent un an : le
+        graphique de la cote couvre 12 mois. Ceux de vos ventes ne sont jamais oubliés."""
         limit = _stamp(-timedelta(days=days))
         await self._asql("DELETE FROM seen WHERE seen_at < ? AND favorite = 0", (limit,))
-        await self._asql("DELETE FROM prices WHERE seen_at < ?", (limit,))
+        await self._asql("DELETE FROM prices WHERE seen_at < ? AND site != 'vente'",
+                         (_stamp(-timedelta(days=max(days, PRICE_DAYS))),))
         await self._asql("DELETE FROM ai_failures WHERE last_at < ?", (limit,))
 
     def reset(self) -> None:
@@ -505,12 +539,8 @@ class Database:
                          "last_error = excluded.last_error", (site, until.isoformat(timespec="seconds"), reason))
         return until
 
-    async def clear_pause(self, site: str) -> None:
-        """Lève la pause d'un site (par exemple après avoir validé un captcha ou espacé les requêtes)."""
-        await self._asql("UPDATE sites SET paused_until = NULL WHERE name = ?", (site,))
-
     def unpause(self, site: str) -> None:
-        """Version synchrone de clear_pause pour l'API web."""
+        """Lève la pause d'un site (après avoir validé soi-même une vérification, par exemple)."""
         self._sql("UPDATE sites SET paused_until = NULL WHERE name = ?", (site,))
 
     async def record_site_ok(self, site: str, count: int) -> None:
@@ -519,6 +549,11 @@ class Database:
         await self._asql("INSERT INTO sites (name, last_ok, last_count, last_error) VALUES (?, ?, ?, NULL) "
                          "ON CONFLICT(name) DO UPDATE SET last_ok = excluded.last_ok, "
                          "last_count = excluded.last_count, last_error = NULL", (site, now, int(count)))
+
+    async def record_site_error(self, site: str, reason: str) -> None:
+        """Dernier passage en échec : montré jusqu'à la prochaine récolte réussie."""
+        await self._asql("INSERT INTO sites (name, last_error) VALUES (?, ?) "
+                         "ON CONFLICT(name) DO UPDATE SET last_error = excluded.last_error", (site, reason))
 
     def site_health(self) -> dict:
         rows = self._sql("SELECT name, last_ok, last_count, last_error, paused_until FROM sites")
@@ -573,12 +608,6 @@ class Database:
         rows = self._sql("SELECT substr(seen_at, 1, 7), price, cap FROM prices "
                          "WHERE model = ? AND working = 1 AND seen_at >= ?", (model, since))
         return [(month, price, cap) for month, price, cap in rows]
-
-    async def working_prices(self, model: str, days: int) -> list[float]:
-        since = _stamp(-timedelta(days=days))
-        rows = await self._asql("SELECT price FROM prices WHERE model = ? AND working = 1 AND seen_at >= ?",
-                                (model, since))
-        return [price for (price,) in rows]
 
     async def market_sample(self, model: str, max_age_days: int) -> list[float] | None:
         since = _stamp(-timedelta(days=max_age_days))
