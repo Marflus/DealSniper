@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime, timedelta
 from itertools import count
+from typing import Any
 
 from .db import Database
 from .models import Ad
@@ -99,7 +100,7 @@ DEMO_ADS = [
         reason="mot exclu : icloud", location="Paris 75015", category="PC portables grand public"),
 ]
 
-DEMO_PURCHASES = [
+DEMO_PURCHASES: list[dict[str, Any]] = [
     {"title": "Lenovo ThinkPad T470 — sans SSD", "source": "leboncoin", "model": "thinkpad t470",
      "buy_price": 70, "repair_cost": 25, "estimated_resale": 190, "sold_price": 185, "hours_spent": 3,
      "bought_days_ago": 30, "sold_days_ago": 18},

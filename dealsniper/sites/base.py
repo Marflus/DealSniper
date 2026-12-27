@@ -89,6 +89,10 @@ class Site:
     async def fetch_detail(self, http: PoliteClient, ad: Ad) -> Ad:
         return ad
 
+    async def sample_prices(self, http: PoliteClient, query: str) -> list[tuple[str, float]]:
+        """Pour la cote : (titre, prix) d'occasions qui marchent, si le site a une API officielle pour les demander."""
+        return []
+
     # --- connecteurs qui passent par un navigateur ------------------------------------
     async def open_page(self, page: Any, url: str, query: str) -> int | None:
         """Ouvre une page de résultats : son code HTTP, ou None si elle ne répond pas (`problem` est renseigné au bout

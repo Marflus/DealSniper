@@ -8,6 +8,7 @@ import os
 import threading
 
 import pytest
+from conftest import no_browser
 from werkzeug.serving import make_server
 
 from dealsniper.web.app import create_app
@@ -22,14 +23,18 @@ def server(client):
     app_server.shutdown()
 
 
+def _browser(p):
+    try:
+        return p.chromium.launch(executable_path=os.getenv("PLAYWRIGHT_CHROMIUM_EXECUTABLE") or None)
+    except Exception as exc:
+        return no_browser(exc)
+
+
 def test_every_tab_loads_without_javascript_errors(server):
     sync_api = pytest.importorskip("playwright.sync_api")
     errors = []
     with sync_api.sync_playwright() as p:
-        try:
-            browser = p.chromium.launch(executable_path=os.getenv("PLAYWRIGHT_CHROMIUM_EXECUTABLE") or None)
-        except Exception as exc:  # navigateur absent
-            pytest.skip(f"navigateur indisponible : {exc}")
+        browser = _browser(p)
         page = browser.new_page()
         page.on("pageerror", lambda exc: errors.append(str(exc)))
         page.goto(server)
@@ -42,13 +47,6 @@ def test_every_tab_loads_without_javascript_errors(server):
             page.wait_for_timeout(300)
         browser.close()
     assert errors == []
-
-
-def _browser(p):
-    try:
-        return p.chromium.launch(executable_path=os.getenv("PLAYWRIGHT_CHROMIUM_EXECUTABLE") or None)
-    except Exception as exc:  # navigateur absent
-        pytest.skip(f"navigateur indisponible : {exc}")
 
 
 def test_main_interactions(server):

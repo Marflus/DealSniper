@@ -52,7 +52,7 @@ class TemplateSite(Site):
                 continue
             ads.append(Ad(
                 title=clean_html(link.get_text(" "))[:200],
-                url=urljoin(self.cfg["list_url"], link["href"]),   # l'URL sert d'identifiant unique
+                url=urljoin(self.cfg["list_url"], str(link["href"])),   # l'URL sert d'identifiant unique
                 source=self.name,
                 price=extract_price(block.get_text(" ")),          # « 120 € » trouvé dans le bloc
             ))

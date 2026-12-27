@@ -9,6 +9,7 @@ doubleraient le rythme des requêtes vers les sites. Le verrou est un fichier ve
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 from typing import IO
 
@@ -56,7 +57,7 @@ class RunLock:
         self.release()
 
 
-if os.name == "nt":  # Windows
+if sys.platform == "win32":
     import msvcrt
 
     def _lock(handle: IO[str]) -> None:

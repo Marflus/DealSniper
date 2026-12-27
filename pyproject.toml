@@ -19,3 +19,12 @@ select = ["E", "F", "W", "B", "I", "UP", "SIM"]
 
 [tool.ruff.lint.per-file-ignores]
 "dealsniper/analyzer.py" = ["E501"]  # consignes envoyées à l'IA : une règle par ligne
+
+[tool.mypy]
+python_version = "3.11"
+ignore_missing_imports = true
+check_untyped_defs = true
+
+[[tool.mypy.overrides]]  # mêmes connecteurs écrits à part
+module = ["dealsniper.sites.leboncoin", "dealsniper.sites.vinted", "dealsniper.sites.facebook"]
+ignore_errors = true

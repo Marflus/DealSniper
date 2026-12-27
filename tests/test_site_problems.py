@@ -6,6 +6,7 @@ import os
 from types import SimpleNamespace
 
 import pytest
+from conftest import no_browser
 
 from dealsniper import engine
 from dealsniper.analyzer import AnalysisResult
@@ -155,7 +156,7 @@ def browser(monkeypatch):
             try:
                 context = await launch(self, **options, executable_path=os.getenv("PLAYWRIGHT_CHROMIUM_EXECUTABLE"))
             except Exception as exc:
-                pytest.skip(f"navigateur indisponible : {str(exc).splitlines()[0]}")
+                no_browser(exc)
             await context.route("**/*", serve)
             return context
 

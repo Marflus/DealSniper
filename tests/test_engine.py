@@ -46,6 +46,25 @@ def test_http_429_retried_403_refused_robots_respected():
     assert calls.count("/lent") == 2 and calls.count("/refus") == 1  # 429 réessayé, 403 jamais
 
 
+def test_robots_unreachable_is_not_a_refusal():
+    """Connexion coupée pendant la lecture de robots.txt : une panne, pas une interdiction (pas de pause de 6 h)."""
+    answers = [httpx.ConnectError("coupé"), httpx.Response(404), httpx.Response(200, text="ok")]
+
+    def handler(request):
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    async def go():
+        async with client(handler) as http:
+            with pytest.raises(httpx.ConnectError):
+                await http.get("https://s.fr/a", check_robots=True)
+            assert (await http.get("https://s.fr/a", check_robots=True)).text == "ok"  # retenté, rien d'interdit
+
+    asyncio.run(go())
+
+
 # --- moteur : détection en deux temps ---------------------------------------------
 class FakeSite(Site):
     name = "fake"

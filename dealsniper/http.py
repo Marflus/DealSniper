@@ -71,25 +71,23 @@ class PoliteClient:
         parts = urlparse(url)
         base = f"{parts.scheme}://{parts.netloc}"
         if base not in self._robots:
-            parser: RobotFileParser | None = RobotFileParser()
-            try:
-                resp = await self._client.get(f"{base}/robots.txt")
-                if resp.status_code >= 400:
-                    # Pas de robots.txt (404) : rien d'interdit ; accès refusé (401/403) : on s'abstient.
-                    parser = None if resp.status_code in (401, 403) else _allow_all()
-                else:
-                    parser.parse(resp.text.splitlines())
-            except httpx.HTTPError:
-                parser = None
-            self._robots[base] = parser
-        parser = self._robots[base]
-        return parser is not None and parser.can_fetch(self.user_agent, url)
+            # Pas de réponse : l'erreur remonte telle quelle (une connexion coupée n'est pas une interdiction).
+            resp = await self._client.get(f"{base}/robots.txt")
+            if resp.status_code in (401, 403):
+                self._robots[base] = None  # accès refusé : on s'abstient
+            else:
+                parser = RobotFileParser()  # pas de robots.txt (404) : rien d'interdit
+                parser.parse(resp.text.splitlines() if resp.status_code < 400 else [])
+                self._robots[base] = parser
+        rules = self._robots[base]
+        return rules is not None and rules.can_fetch(self.user_agent, url)
 
     async def request(self, method: str, url: str, *, check_robots: bool = False, **kwargs) -> httpx.Response:
         if check_robots and not await self.allowed_by_robots(url):
             raise AccessDenied(f"robots.txt n'autorise pas {url}")
         host = urlparse(url).netloc
         lock = self._host_locks.setdefault(host, asyncio.Lock())
+        error: httpx.HTTPError
         for attempt in range(self.max_retries + 1):
             async with lock:
                 await self._wait_turn(host)
@@ -116,12 +114,6 @@ class PoliteClient:
 
     async def post(self, url: str, **kwargs) -> httpx.Response:
         return await self.request("POST", url, **kwargs)
-
-
-def _allow_all() -> RobotFileParser:
-    parser = RobotFileParser()
-    parser.parse([])
-    return parser
 
 
 def _retry_after(resp: httpx.Response | None) -> float | None:

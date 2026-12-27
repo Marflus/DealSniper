@@ -17,6 +17,13 @@ from dealsniper.web.app import create_app  # noqa: E402
 TEST_CONFIG = Path(__file__).with_name("config_test.yaml")
 
 
+def no_browser(exc: Exception) -> None:
+    """Navigateur absent : le test est ignoré sur un PC, mais jamais sur GitHub (un oubli passerait inaperçu)."""
+    if os.getenv("CI"):
+        raise exc
+    pytest.skip(f"navigateur indisponible : {str(exc).splitlines()[0]}")
+
+
 @pytest.fixture(autouse=True)
 def isolated_env(tmp_path, monkeypatch):
     """Base SQLite temporaire, aucun canal de notification réel, pas d'attente."""

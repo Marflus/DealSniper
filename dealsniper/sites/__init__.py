@@ -59,11 +59,10 @@ def merge_searches(common: list[dict], own: list[dict], uses_condition: bool) ->
         key = (query.lower(), search.get("condition")) if uses_condition else (query.lower(),)
         previous = merged.get(key)
         if previous and not uses_condition:
-            prices = [previous.get("max_price"), search.get("max_price")]
-            search["max_price"] = None if None in prices else max(prices)  # le plus large des deux
-            search = {**previous, **search}
-            if search["max_price"] is None:
-                search.pop("max_price")
+            caps = [s["max_price"] for s in (previous, search) if s.get("max_price") is not None]
+            search = {**previous, **search, "max_price": max(caps, default=None)}  # le plus large des deux
+            if len(caps) < 2:
+                search.pop("max_price")  # l'une des deux est sans plafond
         merged[key] = search
     return list(merged.values())
 

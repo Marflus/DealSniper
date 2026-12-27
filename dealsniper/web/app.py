@@ -272,9 +272,10 @@ def write_settings(new: dict[str, Any]) -> None:
                 old.append(CommentedMap())
             entry = old[i]
             require = bool(cat.get("require_include"))
-            values = {"name": str(cat["name"]).strip(), "max_budget": _number(cat.get("max_budget")),
-                      "require_include": require if (require or "require_include" in entry) else None}
-            values.update({f: _words(cat.get(f)) or None for f in LIST_FIELDS})
+            values: dict[str, Any] = {
+                "name": str(cat["name"]).strip(), "max_budget": _number(cat.get("max_budget")),
+                "require_include": require if (require or "require_include" in entry) else None,
+                **{f: _words(cat.get(f)) or None for f in LIST_FIELDS}}
             for field in CATEGORY_FIELDS:
                 value = values[field]
                 if value is None:
@@ -1125,7 +1126,8 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
         now = time.time() if now is None else now
         if state["running"] or check["running"]:
             return None
-        waiting = [(float(loops["last"].get(r["name"]) or 0), loop_every(r), r) for r in loop_rows()]
+        waiting: list[tuple[float, int, dict[str, Any] | None]] = [
+            (float(loops["last"].get(r["name"]) or 0), loop_every(r), r) for r in loop_rows()]
         if every := pass_every(current_config()):
             with database() as db:  # un passage lancé à la main, ici ou en ligne de commande, compte aussi
                 waiting.append((float(db.meta("last_pass") or 0), every, None))

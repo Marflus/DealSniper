@@ -238,7 +238,8 @@ def apply_to_card(analysis: dict[str, Any] | None, deep: dict[str, Any] | None, 
     marge recalculée (revente − coût réel − pièce − 10 % de frais) et note alignée sur le verdict (à acheter :
     7 au moins, sauf confiance faible ; à négocier : 6 au plus ; à laisser passer : 3 au plus).
     La note rapide est gardée à côté. `price` : coût réel de l'achat (costs.cost_of)."""
-    typical = (deep or {}).get("revente_typique") or (deep or {}).get("revente_basse")
+    deep = deep or {}
+    typical = deep.get("revente_typique") or deep.get("revente_basse")
     if not analysis or not typical:
         return analysis
     if analysis.get("source_revente") == "analyse approfondie":
@@ -281,7 +282,7 @@ def _sales(rows: Any) -> list[dict[str, Any]]:
     """Ventes observées (date AAAA-MM et prix), nettoyées pour le graphique."""
     import re
 
-    out = []
+    out: list[dict[str, Any]] = []
     for row in rows or []:
         if not isinstance(row, dict):
             continue

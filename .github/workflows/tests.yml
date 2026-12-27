@@ -1,19 +1,76 @@
+# Vérifications à chaque envoi : code relu par ruff et mypy, puis tous les tests, interface et connecteurs compris
+# (dans un vrai navigateur, avec de fausses pages : aucun site n'est contacté).
 name: Tests
 
 on:
   push:
-    paths: ["dealsniper/**", "tests/**", "config.example.yaml", "requirements.txt", "pyproject.toml"]
+    branches: [main, "ccr-**"]
+    paths: ["dealsniper/**", "tests/**", "config.example.yaml", "requirements.txt", "pyproject.toml", "*.bat",
+            ".github/workflows/tests.yml"]
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  test:
+  code:
+    name: Relecture du code
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
-          python-version: "3.12"
+          python-version: "3.13"
           cache: pip
-      - run: pip install -r requirements.txt pytest ruff
+      - run: pip install -r requirements.txt ruff mypy types-requests types-PyYAML
       - run: ruff check dealsniper tests
+      - run: python -m mypy dealsniper
+      - run: python -m mypy --platform win32 dealsniper
+      - run: node --check dealsniper/web/static/app.js && node --check dealsniper/web/static/triage.js
+
+  tests:
+    name: ${{ matrix.os }}, Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows-latest, python: "3.13"}
+          - {os: ubuntu-latest, python: "3.11"}  # la plus ancienne acceptée
+          - {os: ubuntu-latest, python: "3.14"}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+      - run: pip install -r requirements.txt pytest
+      - run: python -m playwright install --only-shell chromium
+      - run: python -m patchright install --only-shell chromium
       - run: python -m pytest -q
+
+  double-clic:
+    name: start_ui.bat ouvre l'interface
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - shell: pwsh
+        run: |
+          Start-Process cmd -ArgumentList '/c', 'start_ui.bat'
+          foreach ($attempt in 1..150) {
+            Start-Sleep 2
+            try { $page = Invoke-WebRequest http://127.0.0.1:5000/ } catch { continue }
+            if ($page.Content -match 'DealSniper|Deal Sniper') { "Ouverte au bout de $($attempt * 2) s"; exit 0 }
+          }
+          "L'interface ne s'est pas ouverte"; exit 1

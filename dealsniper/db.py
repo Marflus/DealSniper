@@ -302,7 +302,7 @@ class Database:
         with self._lock:
             cur = self._conn.execute(f"INSERT INTO purchases ({', '.join(fields)}) VALUES ({_marks(len(fields))})",
                                      row)
-            return int(cur.lastrowid)
+            return cur.lastrowid or 0
 
     def update_purchase(self, purchase_id: int, values: dict) -> None:
         fields = [f for f in PURCHASE_FIELDS if f in values]
