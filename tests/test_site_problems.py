@@ -53,7 +53,8 @@ def run(monkeypatch, config):
                 async with PoliteClient("test", 0) as http:
                     eng = engine.Engine(cfg or config, db, http)
                     await eng.process_safely(site)
-                    return SimpleNamespace(text=eng.progress.snapshot()["sites"][-1]["text"],
+                    line = eng.progress.snapshot()["sites"][-1]
+                    return SimpleNamespace(text=line["text"], ok=line["ok"],
                                            health=db.site_health().get("vinted", {}),
                                            paused=await db.paused_until("vinted"),
                                            saved=len(db.search(status="analyzed")))
@@ -67,7 +68,8 @@ def test_ads_read_before_a_block_are_kept_and_no_page_is_opened_after(run, confi
     site = ShakySite(config, after=AccessDenied("HTTP 403"), fetch_details=True, max_details=5)
     result = run(site)
     assert result.saved == 2 and result.paused and site.details == []
-    assert result.text == "2 annonces lues, puis accès refusé, en pause 6 h"
+    assert result.text == "2 annonces lues, puis accès refusé, en pause 6 h" and not result.ok
+    assert run(ShakySite(config)).text.startswith("en pause jusqu'à")
     assert result.health["last_count"] == 2 and result.health["last_error"] == "HTTP 403"
 
 
@@ -80,7 +82,7 @@ def test_refused_detail_page_stops_reading_but_not_scoring(run, config):
 def test_site_without_answer_is_named_and_not_paused(run, config):
     down = SiteProblem("3 pages de suite sans réponse")
     result = run(ShakySite(config, after=down, ads=0))
-    assert result.text == result.health["last_error"] == str(down)
+    assert result.text == result.health["last_error"] == str(down) and not result.ok
     assert result.paused is None and result.health["last_ok"] is None  # rien récolté : pas de coche verte
     assert run(ShakySite(config)).health["last_error"] is None         # passage suivant réussi
 
@@ -89,7 +91,7 @@ def test_empty_full_pass_is_a_problem_but_not_an_empty_search(run, config):
     assert run(ShakySite(config, ads=0)).health["last_error"] == "aucune annonce sur 4 recherches"
     config["filters"]["query_groups"] = [["m920q"]]  # recherche ponctuelle : ne rien trouver est normal
     result = run(ShakySite(config, ads=0))
-    assert result.health["last_error"] is None and result.text.startswith("0 annonces")
+    assert result.health["last_error"] is None and result.text.startswith("0 annonces") and result.ok
 
 
 def test_known_failures_are_said_simply(config):

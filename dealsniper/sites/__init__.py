@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import importlib
 import logging
+import os
+import sys
 from typing import Any
 
 from .base import Site
@@ -67,6 +69,12 @@ def merge_searches(common: list[dict], own: list[dict], uses_condition: bool) ->
     return list(merged.values())
 
 
+def _needs_missing_screen(cfg: dict[str, Any]) -> bool:
+    """Le site ouvre une fenêtre (headless: false), mais ce serveur Linux n'a pas de bureau (Docker, SSH)."""
+    window = cfg.get("headless") is False and (cfg.get("backend") or "browser") == "browser"
+    return window and sys.platform == "linux" and not (os.getenv("DISPLAY") or os.getenv("WAYLAND_DISPLAY"))
+
+
 def load_sites(config: dict[str, Any]) -> list[Site]:
     """Sites activés dans config.yaml et correctement configurés."""
     sites = []
@@ -81,6 +89,10 @@ def load_sites(config: dict[str, Any]) -> list[Site]:
             continue
         if name not in SITE_MODULES:
             _skip(name, "absent de SITE_MODULES (dealsniper/sites/__init__.py)")
+            continue
+        if _needs_missing_screen(cfg or {}):
+            _skip(name, "ouvre une fenêtre de navigateur (headless: false), impossible sur ce serveur sans écran : "
+                        "gardez ce site sur votre PC")
             continue
         cls = _load_class(name)
         if cls is None:

@@ -104,13 +104,16 @@ def _merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
 
 def config_file() -> Path:
     """config.yaml personnel (ignoré par git), créé depuis config.example.yaml s'il n'existe pas encore."""
-    if os.getenv("DEALSNIPER_CONFIG"):
-        return Path(os.environ["DEALSNIPER_CONFIG"])
-    path = PROJECT_DIR / "config.yaml"
+    path = Path(os.getenv("DEALSNIPER_CONFIG") or PROJECT_DIR / "config.yaml")
     example = PROJECT_DIR / "config.example.yaml"
-    if not path.exists() and example.exists():
+    if not path.exists() and path.parent.is_dir() and example.exists():
         shutil.copyfile(example, path)
     return path
+
+
+def env_file() -> Path:
+    """Fichier des clés (jamais envoyé sur GitHub) : .env, ou `DEALSNIPER_ENV` (Docker)."""
+    return Path(os.getenv("DEALSNIPER_ENV") or PROJECT_DIR / ".env")
 
 
 def load_config(path: str | Path | None = None) -> dict[str, Any]:
@@ -120,7 +123,7 @@ def load_config(path: str | Path | None = None) -> dict[str, Any]:
 
 
 def data_dir() -> Path:
-    """Dossier de la base SQLite (`DEALSNIPER_DATA_DIR` pour les tests)."""
+    """Dossier de la base SQLite : data, ou `DEALSNIPER_DATA_DIR` (Docker, tests)."""
     return Path(os.getenv("DEALSNIPER_DATA_DIR") or PROJECT_DIR / "data")
 
 
@@ -129,7 +132,7 @@ def load_env() -> None:
         from dotenv import load_dotenv
     except ImportError:
         return
-    load_dotenv(PROJECT_DIR / ".env")
+    load_dotenv(env_file())
 
 
 def env(name: str, default: str | None = None) -> str | None:
@@ -164,7 +167,7 @@ def write_secrets(values: dict[str, str]) -> list[str]:
     Le fichier .env est ignoré par git : les valeurs restent sur cette machine et ne servent qu'à
     appeler les API correspondantes. Les valeurs ne sont jamais renvoyées ni écrites dans les logs.
     """
-    path = PROJECT_DIR / ".env"
+    path = env_file()
     lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
     updated: list[str] = []
     for key, raw in (values or {}).items():

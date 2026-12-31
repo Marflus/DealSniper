@@ -94,7 +94,8 @@ def protect(app: Flask, token: str) -> None:
         if hmac.compare_digest(given.encode(), token.encode()):
             return None
         return Response("<h1>Accès protégé</h1><p>Ouvrez le lien avec le jeton affiché au démarrage de "
-                        "Deal Sniper (fenêtre de <code>start_ui.bat</code>).</p>", 401, mimetype="text/html")
+                        "Deal Sniper (fenêtre noire, ou <code>docker compose logs</code> sur un serveur).</p>",
+                        401, mimetype="text/html")
 
     @app.after_request
     def _remember(response: Response) -> Response:

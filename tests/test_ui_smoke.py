@@ -11,6 +11,7 @@ import pytest
 from conftest import no_browser
 from werkzeug.serving import make_server
 
+from dealsniper import progress
 from dealsniper.web.app import create_app
 
 
@@ -357,11 +358,17 @@ def test_search_results_share_the_sorting(server):
     assert errors == []
 
 
-def test_phone_layout_and_swipe(server):
-    """Téléphone : rien ne dépasse de l'écran, et une fiche glissée à gauche est masquée."""
+def test_phone_layout_and_swipe(server, monkeypatch):
+    """Téléphone : rien ne dépasse de l'écran (suivi d'un passage compris), une fiche glissée à gauche est masquée."""
     sync_api = pytest.importorskip("playwright.sync_api")
     expect = sync_api.expect
     _one_of_each()
+    last = progress.Progress()
+    last.log_search("Vinted", "thinkpad (t480,t490,t14,x280,x390)", 25)
+    last.add_cost("Vinted", 0.0123)
+    last.done("Vinted", "312 annonces · 12 nouvelles · 3 analysées · 1 notifiées")
+    last.done("Facebook", "Facebook demande de se connecter : mettez headless: false dans config.yaml", ok=False)
+    monkeypatch.setattr(progress, "current", last)
     errors = []
     with sync_api.sync_playwright() as p:
         browser = _browser(p)
@@ -374,6 +381,9 @@ def test_phone_layout_and_swipe(server):
         page.goto(server)
         page.wait_for_selector("#ads .ad")
         expect(page.locator("#setup")).to_contain_text("relancez start_ui.bat")
+        expect(page.locator("#progress .prog-row.failed")).to_contain_text("dans config.yaml")
+        expect(page.locator("#progress .prog-row .spin")).to_have_text(["✓", "⚠"])
+        expect(page.locator("#progress .total .prog-cost")).to_have_text("0,0123 $")
 
         def overflow():
             """Ce qui élargit la page : l'élément le plus profond dont le retrait supprime le débordement."""

@@ -153,9 +153,8 @@ def test_interface_shows_waiting_messages_and_the_reason(client, telegram, confi
     assert c.get("/api/status").get_json()["channel_problems"] == {}
 
 
-def test_new_key_forgets_the_old_refusal(client, telegram, config, monkeypatch, tmp_path):
+def test_new_key_forgets_the_old_refusal(client, telegram, config):
     c, _ = client
-    monkeypatch.setattr("dealsniper.config.PROJECT_DIR", tmp_path)  # .env de test
     telegram.state = "401"
     notify([deal(1)], config)
     assert "TELEGRAM_BOT_TOKEN" in c.get("/api/status").get_json()["channel_problems"]["telegram"]

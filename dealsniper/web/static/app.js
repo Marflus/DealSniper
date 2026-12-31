@@ -263,18 +263,18 @@ function drawProgress() {
     const open = openedSites.has(l.site);
     const detail = open && searches.length ? `<div class="prog-detail">${searches.map((x) =>
       `<span class="${x.found ? "" : "zero"}">${esc(x.query)} <b>${x.found}</b></span>`).join("")}</div>` : "";
-    return `<div class="prog-row ${l.done ? "done" : ""} ${l.text.startsWith("ignoré") ? "skipped" : ""} ${searches.length ? "expandable" : ""}" data-site-log="${esc(l.site)}"
+    return `<div class="prog-row ${l.done ? "done" : ""} ${l.ok === false ? "failed" : ""} ${searches.length ? "expandable" : ""}" data-site-log="${esc(l.site)}"
         title="${searches.length ? "Cliquer pour voir le détail des recherches" : ""}">
       <b>${searches.length ? (open ? "▾ " : "▸ ") : ""}${esc(l.site)}</b><span class="prog-text">${esc(l.text)}</span>
       <span class="prog-time">⏱ ${live(l.elapsed, l.done)}</span>
       <span class="prog-cost">${l.cost ? iaCost(l.cost) : "—"}</span>
-      <span class="spin">${l.text.startsWith("ignoré") ? "⚠" : l.done ? "✓" : SPINNER[spin]}</span></div>${detail}`;
+      <span class="spin">${l.ok === false ? "⚠" : l.done ? "✓" : SPINNER[spin]}</span></div>${detail}`;
   }).join("");
   box.innerHTML = `<div class="prog-head">
       <span>${p.done ? "✅ Dernier passage terminé" : "⏳ Passage en cours…"}</span>
       ${p.done ? '<button class="icon" data-close-progress title="Masquer">✕</button>' : ""}</div>
     ${rows}
-    <div class="prog-row total"><b>Total</b><span></span><span class="prog-time">⏱ ${live(p.elapsed, p.done)}</span>
+    <div class="prog-row total"><b>Total</b><span class="prog-text"></span><span class="prog-time">⏱ ${live(p.elapsed, p.done)}</span>
       <span class="prog-cost">${iaCost(p.cost)}</span><span></span></div>`;
   if (!mirror.hidden) mirror.innerHTML = box.innerHTML;
 }
@@ -1279,9 +1279,10 @@ function renderSearchReport(p, ads) {
   const listed = results.filter((a) => !a.hidden && !a.copy_of);
   const doubles = results.filter((a) => a.copy_of).length;
   const kpi = (label, value, note = "") => `<div class="kpi"><span>${label}</span><b>${value}</b>${note ? `<small>${note}</small>` : ""}</div>`;
-  const perSite = (p.sites || []).map((s) => `<div class="prog-row done">
+  const perSite = (p.sites || []).map((s) => `<div class="prog-row done ${s.ok === false ? "failed" : ""}">
       <b>${esc(s.site)}</b><span class="prog-text">${esc(s.text)}</span>
-      <span class="prog-time">⏱ ${duration(s.elapsed)}</span><span class="prog-cost">${s.cost ? iaCost(s.cost) : "—"}</span><span></span></div>`).join("");
+      <span class="prog-time">⏱ ${duration(s.elapsed)}</span><span class="prog-cost">${s.cost ? iaCost(s.cost) : "—"}</span>
+      <span class="spin">${s.ok === false ? "⚠" : "✓"}</span></div>`).join("");
   $("#search-report").hidden = false;
   $("#search-report").innerHTML = `
     <div class="panel search-report">

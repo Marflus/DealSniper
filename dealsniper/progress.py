@@ -47,17 +47,18 @@ class Progress:
     def _state(self, site: str) -> dict:
         state = self.sites.get(site)
         if state is None or state["done"]:  # nouveau passage pour ce site : le chrono repart
-            state = self.sites[site] = {"text": "", "done": False, "start": time.monotonic(), "end": None, "cost": 0.0,
-                                        "searches": []}
+            state = self.sites[site] = {"text": "", "done": False, "ok": True, "start": time.monotonic(), "end": None,
+                                        "cost": 0.0, "searches": []}
         return state
 
     def update(self, site: str, text: str) -> None:
         self._state(site)["text"] = text
         self.render()
 
-    def done(self, site: str, text: str) -> None:
+    def done(self, site: str, text: str, ok: bool = True) -> None:
+        """Fin d'un site ; `ok=False` : ignoré, en pause, refusé ou en erreur."""
         state = self._state(site)
-        state.update(text=text, done=True, end=time.monotonic())
+        state.update(text=text, done=True, ok=ok, end=time.monotonic())
         self.render()
 
     def append(self, site: str, text: str) -> None:
@@ -92,8 +93,8 @@ class Progress:
         """État pour l'interface web (durées en secondes)."""
         # Lu par l'interface (autre thread) pendant que le moteur ajoute des sites et des recherches :
         # on parcourt des copies (copie de dict/list faite d'un bloc, sans changement de thread au milieu).
-        sites = [{"site": name, "text": s["text"], "done": s["done"], "elapsed": round(self.elapsed(s), 1),
-                  "cost": round(s["cost"], 5), "searches": list(s["searches"])}
+        sites = [{"site": name, "text": s["text"], "done": s["done"], "ok": s["ok"],
+                  "elapsed": round(self.elapsed(s), 1), "cost": round(s["cost"], 5), "searches": list(s["searches"])}
                  for name, s in list(self.sites.items())]
         return {"sites": sites, "elapsed": round(self.total_elapsed, 1),
                 "cost": round(self.total_cost, 5), "done": bool(sites) and all(s["done"] for s in sites)}

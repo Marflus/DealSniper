@@ -176,7 +176,7 @@ def test_progress_keeps_search_log_and_summary(capsys):
     p.add_cost("eBay", 0.01)
     p.done("eBay", "25 annonces")
     snap = p.snapshot()
-    assert snap["done"] and snap["cost"] == 0.01
+    assert snap["done"] and snap["cost"] == 0.01 and snap["sites"][0]["ok"]
     assert snap["sites"][0]["searches"] == [{"query": "thinkpad", "found": 25}, {"query": "dyson", "found": 0}]
     p.print_summary()
     out = capsys.readouterr().out
@@ -191,6 +191,45 @@ def test_personal_config_is_created_from_example(tmp_path, monkeypatch):
     monkeypatch.delenv("DEALSNIPER_CONFIG", raising=False)
     assert cfg.load_config()["analyzer"]["batch_size"] == 7
     assert (tmp_path / "config.yaml").exists()  # copie personnelle, modifiable sans toucher à l'exemple
+
+
+def test_docker_keeps_settings_and_keys_in_its_volume(tmp_path, monkeypatch):
+    from dealsniper import config as cfg
+
+    monkeypatch.setenv("DEALSNIPER_CONFIG", str(tmp_path / "config.yaml"))
+    monkeypatch.setenv("DEALSNIPER_ENV", str(tmp_path / "cles.env"))
+    assert "ebay" in cfg.load_config()["sites"] and (tmp_path / "config.yaml").exists()  # créé au premier démarrage
+    assert cfg.write_secrets({"DISCORD_WEBHOOK_URL": "https://discord.test/x"}) == ["DISCORD_WEBHOOK_URL"]
+    assert (tmp_path / "cles.env").read_text(encoding="utf-8") == "DISCORD_WEBHOOK_URL=https://discord.test/x\n"
+    monkeypatch.delenv("DISCORD_WEBHOOK_URL")
+    cfg.load_env()  # redémarrage
+    assert cfg.env("DISCORD_WEBHOOK_URL") == "https://discord.test/x"
+
+
+@pytest.mark.parametrize("screen, own, kept", [
+    ("", {"headless": False}, False),
+    (":99", {"headless": False}, True),                      # bureau, ou Xvfb
+    ("", {"headless": True}, True),
+    ("", {"headless": False, "backend": "autre"}, True),     # connecteur sans navigateur
+])
+def test_window_is_not_opened_on_a_server_without_screen(config, monkeypatch, screen, own, kept):
+    from dealsniper import sites
+
+    class Shop(FakeSite):
+        def is_configured(self):
+            return True
+
+        def __init__(self, cfg, config):
+            super().__init__(config)
+
+    monkeypatch.setattr(sites.sys, "platform", "linux")
+    monkeypatch.setenv("DISPLAY", screen)
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    monkeypatch.setattr(sites, "SITE_MODULES", {"vinted": "vinted:X"})
+    monkeypatch.setattr(sites, "_load_class", lambda name: Shop)
+    config["sites"] = {"vinted": {**own, "searches": [{"query": "ps5"}]}}
+    assert bool(sites.load_sites(config)) is kept
+    assert kept or "gardez ce site sur votre PC" in dict(sites.skipped)["vinted"]
 
 
 def test_leboncoin_image_formats():

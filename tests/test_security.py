@@ -1,5 +1,8 @@
 """Interface locale : CSRF, rebinding DNS, jeton pour les autres appareils du réseau."""
 
+from types import SimpleNamespace
+
+from dealsniper.cli import main
 from dealsniper.config import data_dir
 from dealsniper.web.security import COOKIE, host_allowed, ui_token
 
@@ -39,3 +42,11 @@ def test_lan_devices_need_the_token(client):
     assert first.status_code == 200 and COOKIE in first.headers.get("Set-Cookie", "")
     assert c.get("/api/ads", environ_base=LAN).status_code == 200  # cookie gardé ensuite
     assert c.get("/api/ads").status_code == 200  # ce PC : jamais de jeton
+
+
+def test_link_shown_on_a_server_uses_its_real_address(monkeypatch, capsys):
+    """Docker : l'adresse vue du conteneur n'ouvrirait rien depuis le téléphone."""
+    monkeypatch.setattr("dealsniper.web.app.create_app", lambda **options: SimpleNamespace(run=lambda **where: None))
+    monkeypatch.setenv("DEALSNIPER_ADDRESS", "192.168.1.50")
+    assert main(["ui", "--host", "0.0.0.0", "--port", "5001"]) == 0
+    assert f"http://192.168.1.50:5001/?token={ui_token(data_dir())}" in capsys.readouterr().out

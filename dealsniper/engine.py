@@ -11,6 +11,7 @@ import contextlib
 import logging
 import random
 import signal
+import sys
 import threading
 import time
 from datetime import UTC, datetime, timedelta
@@ -51,7 +52,8 @@ def missing_browser_hint(exc: Exception) -> str | None:
     if not any(sign in text for sign in ("executable doesn't exist", "playwright install", "patchright install")):
         return None
     tool = "patchright" if "patchright" in text else "playwright"
-    return f"navigateur manquant : lancez « .venv\\Scripts\\python -m {tool} install chromium »"
+    python = ".venv\\Scripts\\python" if sys.platform == "win32" else ".venv/bin/python"
+    return f"navigateur manquant : lancez « {python} -m {tool} install chromium »"
 
 
 def plain_reason(exc: Exception) -> str | None:
@@ -414,7 +416,7 @@ class Engine:
         paused = await self.db.paused_until(site.name)
         if paused:
             log.info("%s en pause jusqu'à %s", site.name, paused.strftime("%d/%m %H:%M UTC"))
-            self.progress.done(site.label, f"en pause jusqu'à {paused.astimezone().strftime('%H:%M')}")
+            self.progress.done(site.label, f"en pause jusqu'à {paused.astimezone().strftime('%H:%M')}", ok=False)
             return
         stats: dict[str, int] = {}
         try:
@@ -438,7 +440,7 @@ class Engine:
             await self.db.pause(site.name, hours, str(exc))
             log.warning("%s refuse l'accès (%s) : pause de %.0f h", site.name, exc, hours)
             kept = f"{stats['listées']} annonces lues, puis " if stats.get("listées") else ""
-            self.progress.done(site.label, f"{kept}accès refusé, en pause {hours:.0f} h")
+            self.progress.done(site.label, f"{kept}accès refusé, en pause {hours:.0f} h", ok=False)
             if notifier.enabled(self.config):
                 await asyncio.to_thread(notifier.Notifier().send_text,
                                         f"⚠️ Deal Sniper : {site.name} refuse l'accès ({exc}). Pause de {hours:.0f} h.")
@@ -450,7 +452,7 @@ class Engine:
                 log.exception("%s : passage en échec (nouvel essai au prochain passage)", site.name)
                 reason = f"erreur : {str(exc) or type(exc).__name__}".splitlines()[0][:120]
             await self.db.record_site_error(site.name, reason)
-            self.progress.done(site.label, reason)
+            self.progress.done(site.label, reason, ok=False)
 
     async def auction_reminders(self) -> None:
         """En surveillance continue : prévient ~N minutes avant la fin d'une enchère bien notée."""
@@ -513,7 +515,7 @@ async def _main(config: dict[str, Any], forever: bool, live: bool = False) -> No
         _live_logging(progress)
     sites = load_sites(config)
     for name, reason in skipped_sites:
-        progress.done(SITE_LABELS.get(name, name.capitalize()), f"ignoré : {reason}")
+        progress.done(SITE_LABELS.get(name, name.capitalize()), f"ignoré : {reason}", ok=False)
     if not sites:
         log.error("Aucun site configuré (voir config.yaml > sites et les secrets dans .env).")
         return

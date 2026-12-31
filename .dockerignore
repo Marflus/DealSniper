@@ -1,0 +1,6 @@
+# Rien n'entre dans l'image, sauf ces fichiers : ni clés, ni configuration personnelle, ni base.
+*
+!dealsniper
+!requirements.txt
+!config.example.yaml
+**/__pycache__

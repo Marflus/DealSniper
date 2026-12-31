@@ -137,11 +137,8 @@ def test_market_analysis_endpoint(client, monkeypatch):
     assert c.post("/api/ads/inconnue/market-analysis").status_code == 404
 
 
-def test_secrets_written_to_env(client, tmp_path, monkeypatch):
+def test_secrets_written_to_env(client, tmp_path):
     c, _ = client
-    import dealsniper.config as cfg
-    monkeypatch.setattr(cfg, "PROJECT_DIR", tmp_path)
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     body = {"ANTHROPIC_API_KEY": "sk-ant-test123", "INCONNU": "x", "EBAY_CLIENT_ID": ""}
     data = c.post("/api/secrets", json=body).get_json()
     assert data["ok"] and data["updated"] == ["ANTHROPIC_API_KEY"] and data["anthropic"]

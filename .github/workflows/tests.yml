@@ -6,7 +6,7 @@ on:
   push:
     branches: [main, "ccr-**"]
     paths: ["dealsniper/**", "tests/**", "config.example.yaml", "requirements.txt", "pyproject.toml", "*.bat",
-            ".github/workflows/tests.yml"]
+            "Dockerfile", ".dockerignore", "compose.yaml", ".github/workflows/tests.yml"]
   pull_request:
   workflow_dispatch:
 
@@ -74,3 +74,37 @@ jobs:
             if ($page.Content -match 'DealSniper|Deal Sniper') { "Ouverte au bout de $($attempt * 2) s"; exit 0 }
           }
           "L'interface ne s'est pas ouverte"; exit 1
+
+  docker:
+    name: Image Docker
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker compose up --detach --build --wait --wait-timeout 120
+      - name: Le lien affiché ouvre l'interface, sans lui l'accès est refusé
+        run: |
+          token=$(docker compose logs --no-log-prefix | grep -o 'token=.*' | tail -1)
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5000/)" = 401
+          curl -sf "http://127.0.0.1:5000/?$token" | grep -q '<title>.*Deal Sniper'
+          echo "TOKEN=$token" >> "$GITHUB_ENV"
+      - name: Le navigateur s'ouvre, sans droits d'administrateur
+        run: |
+          docker compose exec -T deal-sniper python - <<'EOF'
+          import os
+          from playwright.sync_api import sync_playwright
+          assert os.getuid() == 1000
+          with sync_playwright() as p:
+              page = p.chromium.launch_persistent_context("/data/essai", headless=True).new_page()
+              page.goto("data:text/html,<h1>Annonces</h1>")
+              assert page.inner_text("h1") == "Annonces"
+          EOF
+      - name: Réglages et clés survivent à une mise à jour
+        run: |
+          curl -sf "http://127.0.0.1:5000/api/secrets?$TOKEN" --json '{"DISCORD_WEBHOOK_URL": "https://discord.test/x"}'
+          docker compose up --detach --force-recreate --wait --wait-timeout 120
+          status=$(curl -sf "http://127.0.0.1:5000/api/status?$TOKEN"); echo "$status"
+          echo "$status" | jq -e '.channels == ["discord"] and .error == null'
+          echo "$status" | jq -e '[.sites[] | select(.ok).name] == ["vinted"]'
+      - if: failure()
+        run: docker compose logs

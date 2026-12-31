@@ -1,0 +1,26 @@
+# Démarrer, ou mettre à jour après « git pull » :   docker compose up -d --build
+# Voir le lien à ouvrir (avec son jeton d'accès) :  docker compose logs
+services:
+  deal-sniper:
+    build: .
+    image: deal-sniper
+    restart: unless-stopped     # repart tout seul avec le serveur
+    init: true
+    shm_size: 1gb               # mémoire partagée du navigateur
+    ports:
+      - "5000:5000"
+    volumes:
+      - donnees:/data
+    environment:
+      TZ: Europe/Paris
+      # Adresse du serveur sur votre réseau : le lien affiché au démarrage est alors complet.
+      # DEALSNIPER_ADDRESS: 192.168.1.50
+      # Pour l'ouvrir par un nom plutôt que par son adresse :
+      # DEALSNIPER_ALLOWED_HOSTS: serveur.local
+    logging:
+      options:
+        max-size: 10m
+        max-file: "3"
+
+volumes:
+  donnees:
