@@ -376,14 +376,20 @@ def test_phone_layout_and_swipe(server):
         expect(page.locator("#setup")).to_contain_text("relancez start_ui.bat")
 
         def overflow():
-            """Ce qui dépasse à droite de l'écran (les barres d'onglets, elles, défilent)."""
+            """Ce qui élargit la page : l'élément le plus profond dont le retrait supprime le débordement."""
             return page.evaluate("""() => {
-                const root = document.documentElement, width = root.clientWidth;
-                if (root.scrollWidth <= width) return null;
-                const right = (el) => Math.round(el.getBoundingClientRect().right);
-                return [root.scrollWidth - width, ...[...document.querySelectorAll("body *")]
-                    .filter((el) => right(el) > width && !el.closest(".tabs, .set-nav, .cat-nav"))
-                    .map((el) => `${el.tagName}#${el.id}.${el.className} ${right(el)}`)]
+                const root = document.documentElement, extra = () => root.scrollWidth - root.clientWidth;
+                const px = extra();
+                if (px <= 0) return null;
+                const guilty = (el) => {
+                    el.style.setProperty("display", "none", "important");
+                    const found = extra() < px;
+                    el.style.removeProperty("display");
+                    return found;
+                };
+                let el = document.body;
+                for (let next = el; next; next = [...el.children].find(guilty)) el = next;
+                return `${px} px : ${el.outerHTML.slice(0, 160)}`;
             }""")
 
         too_wide = {}
