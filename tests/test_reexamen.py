@@ -1,6 +1,7 @@
 """Ne plus perdre de bonnes annonces en route : réexamen des écartées, suivi des prix, doublons, recherche ciblée."""
 
 import asyncio
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from test_engine import client, fake_analyze
@@ -142,6 +143,30 @@ def test_rejected_ads_never_push_out_the_analyzed_ones(tmp_path):
         asyncio.run(db.remember_many([(Ad(title=f"n{i}", url=f"https://e.x/{i}", source="t", price=1), "rejected",
                                        False, "hors budget", None) for i in range(1, 9)]))
         assert "Notée" in {ad["title"] for ad in db.search(limit=5)} and len(db.search(limit=5)) == 6
+
+
+def test_a_great_older_deal_stays_in_a_crowded_list(tmp_path):
+    """Boucles jour et nuit : des annonces fraîches sans intérêt ne cachent pas la belle affaire d'il y a dix jours."""
+    with Database(tmp_path / "foule.db") as db:
+        def add(uid, score, days, **analysis):
+            ad = Ad(title=f"a{uid}", url=f"https://e.x/{uid}", source="t", price=50,
+                    analysis={"score_rentabilite": score, **analysis})
+            asyncio.run(db.remember(ad, "analyzed"))
+            db._sql("UPDATE seen SET seen_at = ? WHERE uid = ?",
+                    ((datetime.now(UTC) - timedelta(days=days)).isoformat(timespec="seconds"), ad.uid))
+
+        for i in range(8):
+            add(i, 2, days=1)       # fraîches, sans intérêt
+        for i in range(8, 12):
+            add(i, 3, days=9)       # anciennes, sans intérêt
+        add(20, 9, days=10)
+        add(21, 6, days=12)
+        add(22, 4, days=12, cout_reel=50, achat_max=90)   # l'IA se méfie, mais le prix est bon
+        add(23, 4, days=12, cout_reel=50, achat_max=40)
+        titles = {ad["title"] for ad in db.search(status="analyzed", limit=8)}
+        assert titles == {*(f"a{i}" for i in range(8)), "a20", "a21", "a22"}
+        assert db.count_ads("analyzed") == db.count_ads() == 16 and db.count_ads("analyzed", days=5) == 8
+        assert {ad["title"] for ad in db.search(status="analyzed", limit=8, days=11)} == titles - {"a21", "a22"}
 
 
 # ---------- Doublons ----------

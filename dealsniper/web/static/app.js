@@ -26,6 +26,7 @@ function siteLogo(site, size = 16) {
 }
 
 let allAds = [];
+let leftOut = 0;  // annonces de la période trop nombreuses pour être affichées (les plus anciennes, mal notées)
 let geoState = "";  // distances : ok / chargement / erreur / inactif
 let status = "analyzed";
 let selectedSites = new Set();     // vide = tous les sites
@@ -397,6 +398,7 @@ async function loadAds() {
     const data = await api(`/api/ads?status=${encodeURIComponent(serverStatus)}&days=${days}&only=${only}${nearParam()}`);
     geoState = data.geo;
     allAds = data.ads;
+    leftOut = data.left_out;
     showNextPass(data.next_pass);
     applyStatus(data);
     if (data.running && !searchPoll) followRun();  // la recherche ponctuelle a son propre suivi
@@ -1033,9 +1035,10 @@ function renderAds(keepPage = false) {
   const period = status === "fav" ? "" : { 1: " des dernières 24 heures", 7: " des 7 derniers jours", 30: " des 30 derniers jours" }[$("#f-days").value] || "";
   const geoNote = geoState === "chargement" ? " · distances en cours de préparation…"
     : geoState === "erreur" ? " · distances indisponibles (pas de connexion à geo.api.gouv.fr)" : "";
+  const rest = leftOut > 0 ? ` · ${leftOut} plus anciennes${status === "analyzed" ? " et mal notées" : ""} non affichées` : "";
   $("#summary").textContent = (ads.length
     ? `${ads.length} annonce${ads.length > 1 ? "s" : ""}${period} · ${shown.first + 1}–${shown.first + shown.ads.length} affichées`
-    : `0 annonce sur ${allAds.length}${period}`) + geoNote;
+    : `0 annonce sur ${allAds.length}${period}`) + rest + geoNote;
   $("#ads").innerHTML = shown.ads.length
     ? shown.ads.map(adCard).join("")
     : allAds.length

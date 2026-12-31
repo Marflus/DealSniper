@@ -70,6 +70,9 @@ KEPT_DATA = ("price_drop", "price_ref", "market_deep", "image_checked_at")
 PURCHASE_FIELDS = ("title", "buy_price", "repair_cost", "estimated_resale", "sold_at", "sold_price", "notes",
                    "bought_at", "hours_spent")
 PRICE_DAYS = 365  # mémoire des prix vus, plus longue que celle des annonces
+# Annonce à ne pas perdre de vue : bien notée, ou dont le prix laisse la marge visée malgré la prudence de l'IA.
+WORTH_SEEING = ("(score >= 5 OR json_extract(data, '$.analysis.cout_reel') "
+                "<= json_extract(data, '$.analysis.achat_max'))")
 
 
 def _now() -> datetime:
@@ -333,17 +336,35 @@ class Database:
 
     def search(self, status: str | None = None, days: int = 30, limit: int = 2000,
                only: str | None = None) -> list[dict]:
-        """Annonces récentes pour l'interface (les filtres fins sont faits dans le navigateur).
+        """Annonces de la période pour l'interface (les filtres fins sont faits dans le navigateur) : les `limit` plus
+        récentes de chaque statut et, parmi les notées plus anciennes, celles qui valent le coup (`limit` au plus). Sans
+        elles, une très bonne affaire de la semaine passée disparaissait sous des milliers d'annonces sans intérêt.
         `only` : "favorite" ou "hidden" pour ne lire que les favoris / les masquées (vues dédiées)."""
-        where = "seen_at >= ? AND status = ?"
-        if only in ("favorite", "hidden"):
-            where += f" AND {only} = 1"  # nom de colonne choisi parmi deux valeurs fixes
-        rows = []
-        # Une limite par statut : les écartées, dix fois plus nombreuses, ne chassent plus les annonces notées.
+        where, since = self._listed(only), _stamp(-timedelta(days=days))
+        rows: dict[str, tuple] = {}
+        # Une limite par statut : les écartées, dix fois plus nombreuses, ne chassent pas les annonces notées.
         for wanted in (status,) if status else ("analyzed", "rejected"):
-            rows += self._sql(f"SELECT {ITEM_COLUMNS} FROM seen WHERE {where} ORDER BY seen_at DESC LIMIT ?",
-                              (_stamp(-timedelta(days=days)), wanted, limit))
-        return sorted(map(_item, rows), key=lambda ad: ad["seen_at"], reverse=True)
+            recent = self._sql(f"SELECT uid, {ITEM_COLUMNS} FROM seen WHERE {where} ORDER BY seen_at DESC LIMIT ?",
+                               (since, wanted, limit))
+            if wanted == "analyzed" and len(recent) == limit:
+                oldest = min(row[5] for row in recent)
+                recent += self._sql(f"SELECT uid, {ITEM_COLUMNS} FROM seen WHERE {where} AND seen_at <= ? "
+                                    f"AND {WORTH_SEEING} ORDER BY score DESC, seen_at DESC LIMIT ?",
+                                    (since, wanted, oldest, limit))
+            rows.update((row[0], row[1:]) for row in recent)
+        return sorted(map(_item, rows.values()), key=lambda ad: ad["seen_at"], reverse=True)
+
+    @staticmethod
+    def _listed(only: str | None) -> str:
+        """Condition (date, statut) des annonces affichables ; `only` : une vue dédiée."""
+        extra = f" AND {only} = 1" if only in ("favorite", "hidden") else ""  # nom de colonne : deux valeurs fixes
+        return "seen_at >= ? AND status = ?" + extra
+
+    def count_ads(self, status: str | None = None, days: int = 30, only: str | None = None) -> int:
+        """Nombre d'annonces de la période, y compris celles que `search` laisse de côté."""
+        since = _stamp(-timedelta(days=days))
+        return sum(self._sql(f"SELECT COUNT(*) FROM seen WHERE {self._listed(only)}", (since, wanted))[0][0]
+                   for wanted in ((status,) if status else ("analyzed", "rejected")))
 
     def ad_data(self, uid: str) -> dict | None:
         rows = self._sql("SELECT data FROM seen WHERE uid = ?", (uid,))

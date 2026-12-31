@@ -526,8 +526,10 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
             status = request.args.get("status") or None
             days = request.args.get("days", 30, type=int)
             only = request.args.get("only")  # vues Favoris / Masquées : lues directement en base
-            items = db.search(status=status if status in ("analyzed", "rejected") else None, days=days,
-                              only=only if only in ("favorite", "hidden") else None)
+            wanted: dict[str, Any] = {"status": status if status in ("analyzed", "rejected") else None, "days": days,
+                                      "only": only if only in ("favorite", "hidden") else None}
+            items = db.search(**wanted)
+            left_out = db.count_ads(**wanted) - len(items)  # trop nombreuses : plus anciennes et mal notées
             cost = asyncio.run(db.cost_today())
             last_pass = float(db.meta("last_pass") or 0)
         near = (request.args.get("near") or "").strip()
@@ -538,7 +540,7 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
         geo_state = "ok" if geo.ready else "erreur" if geo.error else "chargement" if center else "inactif"
         if near and geo.ready and geo.locate(near) is None:
             geo_state = "ville inconnue"
-        return jsonify(ads=items, cost_today=round(cost, 4), cost_cap=cap, running=state["running"],
+        return jsonify(ads=items, left_out=left_out, cost_today=round(cost, 4), cost_cap=cap, running=state["running"],
                        error=state["error"], progress=progress.current.snapshot(), geo=geo_state, home=home,
                        next_pass=last_pass + every * 60 if every else None)
 
