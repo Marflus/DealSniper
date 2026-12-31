@@ -75,6 +75,11 @@ def _needs_missing_screen(cfg: dict[str, Any]) -> bool:
     return window and sys.platform == "linux" and not (os.getenv("DISPLAY") or os.getenv("WAYLAND_DISPLAY"))
 
 
+def switched_off(config: dict[str, Any], name: str) -> bool:
+    """Site laissé de côté par choix (désactivé, décoché pour une recherche) : rien à réparer."""
+    return not (config["sites"].get(name) or {}).get("enabled", True)
+
+
 def load_sites(config: dict[str, Any]) -> list[Site]:
     """Sites activés dans config.yaml et correctement configurés."""
     sites = []
@@ -84,8 +89,8 @@ def load_sites(config: dict[str, Any]) -> list[Site]:
         if name not in config["sites"]:
             _skip(name, "absent de config.yaml (ajoutez son bloc sous sites:, voir config.example.yaml)")
     for name, cfg in config["sites"].items():
-        if not (cfg or {}).get("enabled", True):
-            _skip(name, (cfg or {}).get("skip_reason") or "désactivé (onglet Recherches ou enabled: false)")
+        if switched_off(config, name):
+            _skip(name, cfg.get("skip_reason") or "désactivé (onglet Recherches)")
             continue
         if name not in SITE_MODULES:
             _skip(name, "absent de SITE_MODULES (dealsniper/sites/__init__.py)")

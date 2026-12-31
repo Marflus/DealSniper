@@ -55,8 +55,8 @@ class Progress:
         self._state(site)["text"] = text
         self.render()
 
-    def done(self, site: str, text: str, ok: bool = True) -> None:
-        """Fin d'un site ; `ok=False` : ignoré, en pause, refusé ou en erreur."""
+    def done(self, site: str, text: str, ok: bool | None = True) -> None:
+        """Fin d'un site. `ok=False` : empêché, en pause, refusé ou en erreur ; None : laissé de côté par choix."""
         state = self._state(site)
         state.update(text=text, done=True, ok=ok, end=time.monotonic())
         self.render()

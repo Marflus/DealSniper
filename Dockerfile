@@ -1,5 +1,5 @@
 # Deal Sniper sur un serveur à la maison : l'interface, ses recherches en boucle et son passage automatique.
-# Mode d'emploi : README, « Sur un serveur avec Docker ».
+# Mode d'emploi : README, « Sur un serveur à la maison, avec Docker ».
 FROM python:3.13-slim
 
 # Tout ce qui vous appartient (base, configuration, clés, sauvegardes) est dans /data, gardé d'une version à l'autre.

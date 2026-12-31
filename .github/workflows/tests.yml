@@ -4,7 +4,7 @@ name: Tests
 
 on:
   push:
-    branches: [main, "ccr-**"]
+    branches: [main]
     paths: ["dealsniper/**", "tests/**", "config.example.yaml", "requirements.txt", "pyproject.toml", "*.bat",
             "Dockerfile", ".dockerignore", "compose.yaml", ".github/workflows/tests.yml"]
   pull_request:

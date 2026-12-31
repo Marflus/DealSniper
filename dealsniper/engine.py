@@ -32,7 +32,7 @@ from .models import Ad
 from .progress import LiveLogHandler, Progress
 from .purchases import calibrated_config
 from .runlock import run_lock
-from .sites import Site, load_sites
+from .sites import Site, load_sites, switched_off
 from .sites import skipped as skipped_sites
 from .sites.base import SiteProblem
 
@@ -510,7 +510,11 @@ async def _main(config: dict[str, Any], forever: bool, live: bool = False) -> No
         _live_logging(progress)
     sites = load_sites(config)
     for name, reason in skipped_sites:
-        progress.done(SITE_LABELS.get(name, name.capitalize()), f"ignoré : {reason}", ok=False)
+        label = SITE_LABELS.get(name, name.capitalize())
+        if switched_off(config, name):
+            progress.done(label, reason, ok=None)
+        else:
+            progress.done(label, f"ignoré : {reason}", ok=False)
     if not sites:
         log.error("Aucun site configuré (voir config.yaml > sites et les secrets dans .env).")
         return

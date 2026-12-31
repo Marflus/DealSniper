@@ -250,6 +250,10 @@ function renderProgress(data) {
   drawProgress();
 }
 
+// Issue d'un site : ⚠ empêché, refusé ou en erreur ; – laissé de côté par choix.
+const siteClass = (l) => ({ false: "failed", null: "off" }[l.ok] || "");
+const siteMark = (l) => ({ false: "⚠", null: "–" }[l.ok] || (l.done ? "✓" : SPINNER[spin]));
+
 function drawProgress() {
   const box = $("#progress");
   const p = progress;
@@ -263,12 +267,12 @@ function drawProgress() {
     const open = openedSites.has(l.site);
     const detail = open && searches.length ? `<div class="prog-detail">${searches.map((x) =>
       `<span class="${x.found ? "" : "zero"}">${esc(x.query)} <b>${x.found}</b></span>`).join("")}</div>` : "";
-    return `<div class="prog-row ${l.done ? "done" : ""} ${l.ok === false ? "failed" : ""} ${searches.length ? "expandable" : ""}" data-site-log="${esc(l.site)}"
+    return `<div class="prog-row ${l.done ? "done" : ""} ${siteClass(l)} ${searches.length ? "expandable" : ""}" data-site-log="${esc(l.site)}"
         title="${searches.length ? "Cliquer pour voir le détail des recherches" : ""}">
       <b>${searches.length ? (open ? "▾ " : "▸ ") : ""}${esc(l.site)}</b><span class="prog-text">${esc(l.text)}</span>
       <span class="prog-time">⏱ ${live(l.elapsed, l.done)}</span>
       <span class="prog-cost">${l.cost ? iaCost(l.cost) : "—"}</span>
-      <span class="spin">${l.ok === false ? "⚠" : l.done ? "✓" : SPINNER[spin]}</span></div>${detail}`;
+      <span class="spin">${siteMark(l)}</span></div>${detail}`;
   }).join("");
   box.innerHTML = `<div class="prog-head">
       <span>${p.done ? "✅ Dernier passage terminé" : "⏳ Passage en cours…"}</span>
@@ -1279,10 +1283,10 @@ function renderSearchReport(p, ads) {
   const listed = results.filter((a) => !a.hidden && !a.copy_of);
   const doubles = results.filter((a) => a.copy_of).length;
   const kpi = (label, value, note = "") => `<div class="kpi"><span>${label}</span><b>${value}</b>${note ? `<small>${note}</small>` : ""}</div>`;
-  const perSite = (p.sites || []).map((s) => `<div class="prog-row done ${s.ok === false ? "failed" : ""}">
+  const perSite = (p.sites || []).map((s) => `<div class="prog-row done ${siteClass(s)}">
       <b>${esc(s.site)}</b><span class="prog-text">${esc(s.text)}</span>
       <span class="prog-time">⏱ ${duration(s.elapsed)}</span><span class="prog-cost">${s.cost ? iaCost(s.cost) : "—"}</span>
-      <span class="spin">${s.ok === false ? "⚠" : "✓"}</span></div>`).join("");
+      <span class="spin">${siteMark(s)}</span></div>`).join("");
   $("#search-report").hidden = false;
   $("#search-report").innerHTML = `
     <div class="panel search-report">
@@ -2292,6 +2296,7 @@ function channelsItem({ channels, channel_problems, waiting_messages }) {
 }
 
 function siteItem(site) {
+  if (site.off) return { ok: true, off: true, text: `${site.label} : ${site.reason}` };
   if (!site.ok) return { ok: false, text: `${site.label} ignoré : ${site.reason}`, short: `${site.label} inactif` };
   const paused = !!site.paused_until && new Date(site.paused_until) > new Date();
   const parts = [site.last_ok
@@ -2320,7 +2325,7 @@ async function loadStatus() {
     ...s.sites.map(siteItem),
   ];
   if (s.error) items.push({ ok: false, text: `config.yaml illisible : ${s.error}` });
-  $("#status-list").innerHTML = items.map((i) => `<li class="${i.ok ? "ok" : "ko"}">${i.ok ? "✓" : "⚠"} ${esc(i.text)}
+  $("#status-list").innerHTML = items.map((i) => `<li class="${i.off ? "" : i.ok ? "ok" : "ko"}">${i.off ? "–" : i.ok ? "✓" : "⚠"} ${esc(i.text)}
     ${i.page ? `<a class="small" href="/api/sites/${encodeURIComponent(i.site)}/page" target="_blank" rel="noopener">Voir la page reçue</a>` : ""}
     ${i.paused ? `<button class="link small" data-unpause-site="${esc(i.site)}">Réessayer</button>` : ""}</li>`).join("");
   $("#status-list").querySelectorAll("[data-unpause-site]").forEach((btn) => {

@@ -553,8 +553,9 @@ def test_status_follows_the_passes_and_hidden_banner_stays_hidden(server):
     site = {"name": "leboncoin", "label": "leboncoin", "ok": True, "reason": "", "last_ok": "2020-01-01T10:00:00+00:00",
             "last_count": 3, "last_error": "HTTP 403", "paused_until": None, "snapshot": False}
     ebay = {**site, "name": "ebay", "label": "eBay", "last_error": None}
+    facebook = {**ebay, "name": "facebook", "label": "Facebook", "ok": False, "off": True, "reason": "désactivé"}
     report = {"demo": False, "restart_needed": False, "anthropic": True, "ai_enabled": True, "error": None,
-              "channels": ["telegram"], "channel_problems": {}, "waiting_messages": 0, "sites": [site, ebay]}
+              "channels": ["telegram"], "channel_problems": {}, "waiting_messages": 0, "sites": [site, ebay, facebook]}
     with sync_api.sync_playwright() as p:
         browser = _browser(p)
         page = browser.new_page()
@@ -563,6 +564,8 @@ def test_status_follows_the_passes_and_hidden_banner_stays_hidden(server):
         page.goto(server)
         banner = page.locator("#setup")
         sync_api.expect(banner).to_contain_text("leboncoin en erreur")
+        assert "Facebook" not in banner.inner_text()  # coupé exprès : rien à régler
+        sync_api.expect(page.locator("#status-list li").last).to_have_text("– Facebook : désactivé")
         page.click("#setup [data-hide-setup]")
         page.evaluate("document.querySelector('#qs-sites [data-site=ebay]').click()")
 

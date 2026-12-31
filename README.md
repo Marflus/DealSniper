@@ -62,7 +62,7 @@ quelques secondes.
 > N'exécutez pas `python ...` directement : passez toujours par un `.bat`, qui utilise le `.venv` où les
 > dépendances sont installées (sinon `ModuleNotFoundError: No module named 'yaml'`).
 
-> **Sur téléphone** : lancez l'interface avec `--host 0.0.0.0` ; la fenêtre affiche alors un lien
+> **Sur téléphone** : lancez `.\start_ui.bat --host 0.0.0.0` dans un terminal ; la fenêtre affiche alors un lien
 > `http://<ip-du-pc>:5000/?token=…` à ouvrir **une fois** sur le téléphone (même Wi-Fi). Le jeton est ensuite
 > mémorisé ; sans lui, les autres appareils du réseau n'ont pas accès. Puis « Ajouter à l'écran d'accueil » :
 > Deal Sniper s'installe comme une application plein écran.
@@ -102,20 +102,29 @@ Gardez la fenêtre noire ouverte tant que vous utilisez l'interface : la fermer 
 
 | Onglet | Contenu |
 |---|---|
-| **Recherche** | recherche ponctuelle : tapez un objet précis, tous les sites le cherchent en une fois. **Critères éliminatoires** choisis avant de lancer (appliqués avant l'IA, donc gratuits) : prix min / max, état, livraison obligatoire, vendeur particulier ou pro, zone (ville + rayon en km), mots exclus, nombre maximum d'annonces analysées. Les annonces déjà écartées par d'autres critères sont réévaluées. Compte rendu final : trouvées, notées, **écartées avec leur raison**, durée, coût IA ; les résultats se trient et se filtrent ensuite comme dans l'onglet Annonces, tri rapide compris (les mots exclus s'appliquent en direct). |
-| **Enregistrées** | recherches toutes prêtes : une liste de modèles (ex. « Mini-PC home lab » : M920q, M720q, EliteDesk…) lancés d'un coup sur tous les sites avec leurs critères (prix, état, remise, vendeur, zone, mots exclus). **▶ Lancer** pour une recherche immédiate, ou **En boucle toutes les N min** (30 min minimum) : tant que l'interface reste ouverte, la recherche est relancée toute seule, seules les **nouvelles annonces** sont analysées et les bonnes affaires partent sur **Telegram** (selon vos réglages de notifications). La carte affiche le dernier et le prochain scan. Une seule recherche à la fois ; rien ne part pendant un passage, une vérification ou une surveillance `watch` en cours (elle attend son tour). « ☆ Enregistrer » dans l'onglet Recherche en crée une. |
+| **Recherche** | recherche ponctuelle : tapez un objet précis, tous les sites le cherchent en une fois. Vous pouvez aussi **coller l'adresse d'une recherche** faite sur leboncoin, Vinted, eBay ou Facebook : ses mots, ses prix et sa zone sont repris. **Critères éliminatoires** choisis avant de lancer (appliqués avant l'IA, donc gratuits) : prix min / max, état, livraison obligatoire, vendeur particulier ou pro, zone (ville + rayon en km), mots exclus, nombre maximum d'annonces analysées. Les annonces déjà écartées par d'autres critères sont réévaluées. Compte rendu final : trouvées, notées, **écartées avec leur raison**, durée, coût IA ; les résultats se trient et se filtrent ensuite comme dans l'onglet Annonces, tri rapide compris (les mots exclus s'appliquent en direct). |
+| **Enregistrées** | recherches toutes prêtes : une liste de modèles (ex. « Mini-PC home lab » : M920q, M720q, EliteDesk…) lancés d'un coup sur tous les sites avec leurs critères (prix, état, remise, vendeur, zone, mots exclus). **▶ Lancer** pour une recherche immédiate, ou **En boucle toutes les N min** (30 min minimum) : tant que l'interface reste ouverte, la recherche est relancée toute seule, seules les **nouvelles annonces** sont analysées et les bonnes affaires partent sur **Telegram** (selon vos réglages de notifications). La carte affiche le dernier et le prochain scan. Une seule recherche à la fois ; rien ne part pendant un passage, une vérification ou une surveillance `watch` en cours (elle attend son tour). « ☆ Enregistrer » dans l'onglet Recherche en crée une ; l'adresse d'une recherche se colle aussi dans les modèles. |
 | **Analyse** | collez le lien d'**une** annonce (Vinted, leboncoin, eBay, Facebook, boutique…) : **Claude Opus 5.5** (le modèle le plus avancé, réflexion poussée) lit l'annonce, examine jusqu'à 4 photos, cherche les prix de vente réels sur le web et fait le **bilan** : verdict et prix à proposer (« à éviter » si le risque d'arnaque est élevé), note sur 10, modèle exact, revente réelle et achat max, points forts / faibles, **risque d'arnaque**, ce qui est visible sur les photos, **points à vérifier en main propre**, questions au vendeur, message de négociation prêt à copier, graphique des ventes. ≈ 0,15 à 0,40 $ par annonce (compté dans le budget IA du jour). Une annonce déjà vue lors d'un passage est reprise de la base ; sinon la page est lue une fois, normalement. Si le site refuse la lecture automatique (leboncoin souvent), recopiez titre, prix et description dans « Saisir les infos à la main ». Les 30 dernières analyses restent affichées. |
 | **Annonces** | toutes les annonces trouvées, de la meilleure affaire à la moins bonne : voir [Trier les annonces](#trier-les-annonces). **i** (ou un clic sur la carte) ouvre la fiche : verdict et raisons, coût réel, achat max, revente, marge, panne, cote, distance, vendeur, description, « Acheté », **Négocier** (message poli prêt à copier, avec le prix à proposer). **Analyse approfondie** (à la demande, quelques centimes : un modèle plus puissant + recherche web) : revente réelle, examen de la photo, graphique des ventes et de la cote, verdict mis à jour, liens de réparation, et sur un bouton séparé des **questions à poser au vendeur**. **Encore en ligne ?** vérifie les annonces affichées et liste celles qui ont disparu (gratuit ; leboncoin et Facebook ne sont pas vérifiables) ; **Export CSV** pour Excel. Pendant un passage, une ligne par site montre l'avancement, la durée et le coût IA, et **■ Annuler** l'arrête proprement (rien n'est perdu : les annonces non traitées reviennent au passage suivant). |
 | **Achats** | vos achats (ajoutés depuis une annonce ou à la main) : prix payé, réparation, prix de revente réel, **temps passé**. Bénéfice, rentabilité, **rentabilité horaire (€/h)**, stock. Dès 3 ventes, Deal Sniper compare vos ventes réelles à ses estimations et ajuste sa prudence tout seul ; chaque vente réelle enrichit aussi la cote du modèle. **Suivi fiscal** : ventes et chiffre d'affaires de l'année, proximité des seuils de déclaration (indicatif). |
 | **Recherches** | ce que chaque site cherche. La carte **🌐 Tous les sites** contient les recherches communes, lancées partout ; chaque site peut en ajouter. |
 | **Catégories** | familles d'objets (PC portables, mini-PC, Dyson…) : mots-clés du titre, budget maximum, exclusions, signaux positifs. Une annonce qui ne correspond ni à une catégorie, ni à une de vos recherches est écartée gratuitement ; trouvée par une recherche seule, elle prend le nom et le prix max de cette recherche. |
 | **Filtres** | mots interdits, signaux « bonne affaire », **marques recherchées** (qualité reconnue, cote stable : annonce priorisée et mieux notée), déjà vendue / réservée, annonces d'acheteurs, réparations et locations, **appareils verrouillés** (iCloud, compte Google, BIOS : toutes les tournures, tant qu'un de vos mots interdits en parle), **jeux, pièces et accessoires vendus seuls** (« Coque iPhone », « Zelda Switch » : écartés gratuitement, sauf si une recherche les vise ; « MacBook clavier HS » ou « Switch sans joy-con » restent des appareils). |
-| **Réglages** | menu à gauche : Notifications (seuil + **message immédiat** pour les pépites, le reste en récap groupé), **Veille** (modèles précis repérés en priorité), Budget IA (**mode sans IA** possible), Localisation et prix, Fonctionnement (dont **💾 sauvegarde / restauration** en ZIP de la base et de `config.yaml`, jamais `.env`), Installation (clés `.env`), Apparence. |
+| **Réglages** | menu à gauche : Notifications (seuil + **message immédiat** pour les pépites, le reste en récap groupé), **Veille** (modèles précis repérés en priorité), Budget IA (**mode sans IA** possible), Localisation et prix, Fonctionnement (**passage automatique**, **💾 sauvegarde / restauration** en ZIP de la base et de `config.yaml`, jamais `.env`), Installation (clés `.env`, état de chaque site), Apparence. |
 
 Tout est enregistré dans votre `config.yaml` (bouton **Enregistrer** ou **Ctrl+S**) et appliqué au passage suivant.
 
 Un seul passage tourne à la fois, même entre programmes : si une surveillance continue (`watch`) tourne déjà,
 « Lancer un passage » l'indique au lieu de doubler les requêtes et les notifications.
+
+**Passage automatique** (Réglages → Fonctionnement) : toutes vos recherches repartent seules, de chaque heure à toutes les
+12 h, tant que Deal Sniper reste ouvert. « Jamais » par défaut ; plus c'est fréquent, plus un site risque de vous bloquer.
+
+**Un message n'arrive pas, un site ne donne rien ?** Le bandeau « À régler » le signale et Réglages → Installation en donne
+la raison. Un message qui n'a pas pu partir (Internet coupé) est gardé 24 h et renvoyé dès que possible. Pour un site,
+**Voir la page reçue** montre ce qu'il affichait à la place des annonces : vérification, page de connexion…
+
+**Sauvegardes** : une par jour dans `data/backups` (les 7 dernières), en plus de celles que vous téléchargez.
 
 ### Trier les annonces
 
@@ -190,18 +199,37 @@ sauvegardée dans un fichier `config.<date>.bak.yaml`).
 
 ## 5. Faire tourner sans son PC
 
-**GitHub Actions** (gratuit, rien à installer) : le workflow `.github/workflows/dealsniper.yml` fait un passage
-**eBay** toutes les 30 minutes de 6 h à 23 h et garde la mémoire des annonces vues entre deux passages.
+### Sur un serveur à la maison, avec Docker (conseillé)
 
-1. Sur GitHub : *Settings → Secrets and variables → Actions → New repository secret*, une entrée par clé du `.env`.
-2. *Actions → Deal Sniper → Run workflow* pour un lancement manuel (`run`, `test-notif` ou `recap`).
+L'interface tourne jour et nuit, avec ses recherches en boucle et son passage automatique ; vous l'ouvrez depuis le PC ou le
+téléphone. Il faut [Docker](https://docs.docker.com/engine/install/) et Git sur le serveur (mini-PC, NAS…) :
 
-GitHub retarde ou saute parfois des passages planifiés. Seul eBay y tourne : les autres sites demandent un navigateur.
-Sans clé eBay dans les secrets, les passages planifiés s'arrêtent donc tout de suite (rien à faire là-bas).
+```bash
+git clone https://github.com/Marflus/DealSniper.git && cd DealSniper
+docker compose up -d --build     # quelques minutes la première fois ; repart ensuite tout seul avec le serveur
+docker compose logs              # montre le lien à ouvrir, avec son jeton
+```
 
-**Home lab / Raspberry Pi / serveur Linux** (24 h/24) : clonez le dépôt puis lancez le script d'installation,
-qui installe les paquets (Python, Xvfb), l'environnement, les navigateurs, puis deux services systemd :
-la veille continue (`dealsniper`) et l'interface web sur le réseau local (`dealsniper-ui`).
+(Dépôt privé : connectez d'abord le serveur à GitHub, avec `sudo apt install gh && gh auth login`.)
+
+1. Ouvrez ce lien une fois par appareil, avec l'adresse du serveur (`hostname -I`) à la place de `<adresse-du-serveur>`.
+   Pour qu'elle y soit d'avance, ou pour ouvrir Deal Sniper par un nom, voyez les deux lignes prévues dans `compose.yaml`.
+2. Retrouvez vos annonces, favoris, achats et réglages : Réglages → Fonctionnement → **Sauvegarder** sur le PC, puis
+   **Restaurer** sur le serveur.
+3. Collez vos clés dans Réglages → Installation : elles ne font jamais partie des sauvegardes.
+4. Choisissez un **passage automatique** dans Réglages → Fonctionnement.
+
+eBay et Vinted y fonctionnent. leboncoin et Facebook ouvrent une fenêtre de navigateur (vérification, connexion), ce qu'un
+serveur sans écran ne peut pas faire : ils y sont ignorés, gardez-les sur le PC. À l'inverse, désactivez sur le PC les
+sites que surveille le serveur (onglet Recherches), sinon chaque bonne affaire arrive deux fois.
+
+**Mettre à jour** : `git pull && docker compose up -d --build`. Base, réglages, clés et sauvegardes sont dans un volume à
+part (`dealsniper_donnees`) : elles restent en place.
+
+### Sur un serveur Linux ou un Raspberry Pi, sans Docker
+
+Le script d'installation installe les paquets (Python, Xvfb), l'environnement, les navigateurs, puis deux services
+systemd : la veille continue (`dealsniper`) et l'interface web sur le réseau local (`dealsniper-ui`).
 
 ```bash
 git clone https://github.com/Marflus/DealSniper.git && cd DealSniper
@@ -209,10 +237,21 @@ bash deploy/install_homelab.sh             # à la fin : le lien (avec jeton) à
 journalctl -u dealsniper -f                # suivre la veille ; journalctl -u dealsniper-ui -f pour l'interface
 ```
 
-Les fichiers `deploy/*.service` contiennent `__USER__` et `__DIR__`, remplacés par le script : ne les copiez
-pas tels quels.
+La veille continue occupe Deal Sniper en permanence : les recherches lancées depuis l'interface (ponctuelles ou en boucle)
+sont refusées tant qu'elle tourne (`sudo systemctl stop dealsniper` pour en faire une, puis `start`). Les fichiers
+`deploy/*.service` contiennent `__USER__` et `__DIR__`, remplacés par le script : ne les copiez pas tels quels.
 
-Supprimez alors le bloc `schedule:` du workflow GitHub pour ne pas analyser deux fois les mêmes annonces.
+### Sur GitHub Actions (eBay seulement)
+
+Gratuit et sans rien installer : le workflow `.github/workflows/dealsniper.yml` fait un passage **eBay** toutes les
+30 minutes de 6 h à 23 h (GitHub en retarde ou en saute beaucoup) et garde la mémoire des annonces vues entre deux passages.
+
+1. Sur GitHub : *Settings → Secrets and variables → Actions → New repository secret*, une entrée par clé du `.env`.
+2. *Actions → Deal Sniper → Run workflow* pour un lancement manuel (`run`, `test-notif` ou `recap`).
+
+Les autres sites demandent un navigateur : ils n'y tournent pas. Sans clé eBay dans les secrets, ces passages s'arrêtent
+tout de suite (rien à faire là-bas). Avec un serveur à la maison, supprimez le bloc `schedule:` de ce fichier pour ne pas
+analyser deux fois les mêmes annonces.
 
 ## 6. Réglages
 
@@ -229,6 +268,7 @@ Tout se règle depuis l'interface ; `config.yaml` reste lisible et commenté si 
 | `fees` | frais ajoutés au prix par chaque site à l'achat (`percent`, `fixed`) et port habituel s'il n'est pas affiché (`shipping`) : Vinted 5 % + 0,70 € + ≈ 5 € de port ; leboncoin livré, estimation. Ils comptent dans le coût réel et la marge |
 | `notifier` | seuil de notification, seuil du message immédiat (`instant_min_score`), récap « à vérifier », rappel de fin d'enchère (`auction_reminder_minutes`) |
 | `network` | délai entre deux requêtes vers un même site, pause après un refus |
+| `schedule` | passage automatique tant que l'interface est ouverte (`every_minutes`, 60 au plus souvent ; `null` = jamais) |
 
 ## 7. Fonctionnement et coûts
 
@@ -305,7 +345,8 @@ DealSniper/
 │   ├── runlock.py              un seul passage à la fois (verrou partagé entre programmes)
 │   ├── demo.py                 fausses données pour l'aperçu (ui --demo)
 │   ├── notifier.py             Telegram / Discord
-│   ├── db.py                   SQLite : annonces vues, coûts, pauses
+│   ├── db.py                   SQLite : annonces vues, coûts, pauses, messages en attente
+│   ├── backup.py               sauvegarde du jour, téléchargement et restauration
 │   ├── http.py                 client HTTP poli (délais par site, robots.txt, 429, 403)
 │   ├── config.py, models.py    configuration, modèle d'annonce
 │   ├── sites/                  un fichier par site (base.py = interface, _template.py = modèle)
@@ -313,6 +354,7 @@ DealSniper/
 │   └── web/                    interface : app.py (API Flask), security.py, preview.py (photos),
 │                               static/ (app.js, triage.js : tri rapide, style.css, index.html)
 ├── tests/                      pytest
+├── Dockerfile, compose.yaml    interface sur un serveur (données dans un volume)
 ├── deploy/                     install_homelab.sh + services systemd (veille, interface)
 └── .github/workflows/          passage planifié + tests
 ```
@@ -325,13 +367,16 @@ Préférez une API officielle ; pour une page HTML, `http.get(url, check_robots=
 **Vérifications** :
 
 ```bash
-pip install pytest ruff
+pip install pytest ruff mypy types-requests types-PyYAML
 ruff check dealsniper tests
+python -m mypy dealsniper
 python -m pytest -q
 ```
 
-`tests/test_ui_smoke.py` ouvre l'interface dans un navigateur et vérifie qu'aucun onglet ne déclenche d'erreur
-JavaScript (ignoré si Playwright et son navigateur ne sont pas installés).
+`tests/test_ui_smoke.py` utilise l'interface dans un vrai navigateur (ordinateur et téléphone) et `test_site_problems.py`
+fait lire de fausses pages aux connecteurs : ils sont ignorés si Playwright n'a pas son navigateur. Les tests ne contactent
+aucun site et ne lisent jamais votre `.env`. À chaque envoi, GitHub refait tout sous Windows et Linux, ouvre l'interface
+avec `start_ui.bat`, construit l'image Docker et l'essaie.
 
 **Sécurité de l'interface** (`web/security.py`) : les requêtes qui modifient quelque chose doivent venir de
 l'interface elle-même (une page d'un autre site ne peut pas réécrire vos clés ni lancer d'analyse), les noms

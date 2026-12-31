@@ -236,6 +236,14 @@ def test_search_now_applies_options(client, monkeypatch):
     assert all(s.get("enabled") is False for name, s in config["sites"].items() if name != "ebay")
 
 
+def test_status_tells_a_disabled_site_from_a_broken_one(client):
+    c, path = client
+    text = path.read_text(encoding="utf-8")
+    path.write_text(text.replace("\nsites:\n", "\nsites:\n  vinted: {enabled: false}\n"), encoding="utf-8")
+    sites = {s["name"]: s for s in c.get("/api/status").get_json()["sites"]}
+    assert sites["vinted"]["off"] and not sites["ebay"]["off"]  # eBay : clés manquantes, à régler
+
+
 def test_seller_questions_on_demand(client, monkeypatch):
     c, _ = client
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test")

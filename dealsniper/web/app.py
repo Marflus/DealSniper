@@ -835,7 +835,7 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
         """Ce qui empêcherait Deal Sniper de fonctionner : clés manquantes, sites ignorés."""
         from ..engine import SITE_LABELS
         from ..notifier import OUTBOX_HOURS, Notifier
-        from ..sites import load_sites, skipped
+        from ..sites import load_sites, skipped, switched_off
 
         channels = Notifier().channels
         with database() as db:  # messages refusés ou en attente : sinon, seule la fenêtre noire le disait
@@ -855,7 +855,7 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
             report["sites"] = [{"name": s.name, "label": s.label, "ok": True, **_health(s.name, health)}
                                for s in loaded] + [
                 {"name": name, "label": SITE_LABELS.get(name, name.capitalize()), "ok": False, "reason": reason,
-                 **_health(name, health)}
+                 "off": switched_off(config, name), **_health(name, health)}
                 for name, reason in skipped]
         except Exception as exc:  # config.yaml illisible : affiché tel quel
             report["error"] = str(exc)
@@ -1070,8 +1070,8 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
                 site["common_searches"] = True
                 if not loop:  # plus de résultats pour une recherche ciblée (la boucle garde le volume habituel)
                     site["limit"] = max(int(site.get("limit") or 25), 60)
-                if sites and name not in sites:
-                    site["enabled"] = False            # sites décochés : pas interrogés
+                if sites and name not in sites and site.get("enabled", True):  # décoché : pas interrogé
+                    site.update(enabled=False, skip_reason="non coché pour cette recherche")
             filters = config["filters"]
             # Résultats sans rapport avec AUCUNE des recherches : écartés (les sites renvoient des articles voisins).
             filters["query_groups"] = [query_words(q) for q in queries]

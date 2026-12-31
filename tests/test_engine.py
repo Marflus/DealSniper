@@ -767,6 +767,18 @@ def test_only_sites_reason():
     assert others and all(reason == "non retenu (--sites)" for reason in others)
 
 
+def test_site_left_out_on_purpose_is_not_a_failure(config):
+    """Désactivé ou décoché : dit sans alarmer. Empêché de tourner : signalé."""
+    from dealsniper import progress as progress_module
+
+    config["sites"] = {"ebay": {"searches": [{"query": "ps5"}]}, "vinted": {"enabled": False},
+                       "facebook": {"enabled": False, "skip_reason": "non coché pour cette recherche"}}
+    engine.run_once(config)
+    lines = {s["site"]: (s["ok"], s["text"].split(" (")[0]) for s in progress_module.current.snapshot()["sites"]}
+    assert lines == {"eBay": (False, "ignoré : secrets"), "Leboncoin": (False, "ignoré : absent de config.yaml"),
+                     "Vinted": (None, "désactivé"), "Facebook": (None, "non coché pour cette recherche")}
+
+
 def test_run_once_end_to_end(monkeypatch, config):
     """Passage complet : verrou pris puis rendu, annonces du passage connues, résultat en base, progression finie."""
     from dealsniper import progress as progress_module

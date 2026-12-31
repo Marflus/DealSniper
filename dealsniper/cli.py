@@ -40,10 +40,11 @@ def cmd_ui(args, config) -> int:
 
     url = f"http://{'127.0.0.1' if args.host == '0.0.0.0' else args.host}:{args.port}"
     banner = " [DÉMO : fausses données]" if args.demo else ""
-    server = os.getenv("DEALSNIPER_ADDRESS")  # Docker : le conteneur ne connaît pas l'adresse du serveur
+    shared = args.host not in ("127.0.0.1", "localhost", "::1")
+    server = os.getenv("DEALSNIPER_ADDRESS") if shared else None  # Docker : le conteneur ne connaît pas cette adresse
     if not server:
         print(f"Deal Sniper : interface sur {url}{banner} (Ctrl+C pour arrêter)")
-    if args.host not in ("127.0.0.1", "localhost", "::1"):
+    if shared:
         from .web.security import lan_ip, ui_token
 
         # Autres appareils (téléphone…) : lien avec le jeton d'accès, à ouvrir une fois.

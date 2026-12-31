@@ -53,10 +53,21 @@ les décisions en attente et les limites à respecter. Pour le détail technique
 - **Interface** : `app.js` (filtres et tris dans le navigateur, sur les données de `/api/ads`), `triage.js` (tri rapide),
   `style.css`. Marques en base : `favorite`, `hidden`, `reviewed` (déjà triée, remise à zéro si le prix baisse).
   Après une mise à jour, un bandeau demande de relancer `start_ui.bat` tant que l'ancien serveur tourne.
-- Recherches enregistrées (`saved_searches`) et en boucle (`loop`, `every`, 30 min au moins ; horaires dans
-  `data/saved_loops.json`) : planificateur dans l'interface, coupé en démo.
+- **Planificateur** (dans l'interface, `loop_tick` de `web/app.py`, coupé en démo) : recherches enregistrées en boucle
+  (`saved_searches` : `loop`, `every`, 30 min au moins ; horaires dans `data/saved_loops.json`) et passage automatique
+  (`schedule.every_minutes`, 60 min au moins, « jamais » par défaut). Une chose à la fois, la plus en retard d'abord.
+- **Entretien** toutes les 5 minutes (`engine.housekeeping`, commun à l'interface et à `watch`) : messages en attente
+  (`outbox`, 24 h), rappels de fin d'enchère, sauvegarde du jour (`backup.py`, `data/backups`).
+- **Site qui ne donne rien** : `sites/base.py` s'arrête après quelques pages refusées ou muettes, garde ce qui a été lu,
+  explique (`SiteProblem`) et photographie la page (`data/diagnostics`, lien « Voir la page reçue »). C'est du diagnostic :
+  rien qui insiste ou contourne.
+- **Serveur (Docker)** : l'interface seule (`compose.yaml`), pas `watch` qui bloquerait ses recherches. Tout est dans
+  `/data` (`DEALSNIPER_DATA_DIR`, `DEALSNIPER_CONFIG`, `DEALSNIPER_ENV`). Un site avec `headless: false` y est ignoré, avec
+  l'explication : leboncoin et Facebook restent sur le PC.
 - Mode démo (`demo.bat`) : fausses données, aucun appel extérieur (passage, IA, notifications refusés).
-- Tests : `python -m pytest -q` ; dans un vrai navigateur : `tests/test_ui_smoke.py` (sautés sans Playwright).
+- Tests : `python -m pytest -q` ; dans un vrai navigateur : `test_ui_smoke.py` et `test_site_problems.py` (sautés sans
+  Playwright sur un PC, jamais sur GitHub). `conftest.py` coupe Internet et n'utilise jamais le vrai `.env`. GitHub vérifie
+  chaque envoi sur `main` sous Windows et Linux, `start_ui.bat` et l'image Docker compris (`tests.yml`).
 
 ## Goûts de Marius pour l'interface
 - « Plus épurée » ; pas de pictogrammes dans la barre de tri (« Enlève les logo ») ; « Réparabilité » plutôt que « facile ».
