@@ -655,7 +655,7 @@ def test_copy_from_an_open_ad_on_a_phone(server):
                                ("copy-nego", "Message copié")):
             page.click(f"#details [data-{button}]")
             sync_api.expect(toast).to_contain_text(notice)
-            copied = page.evaluate("navigator.clipboard.readText()")
+            copied = page.evaluate("navigator.clipboard.readText()").replace("\r\n", "\n")  # Windows
             assert copied == (text if button == "copy-desc" else message.input_value())
             box = toast.bounding_box()
             center = {"x": box["x"] + box["width"] / 2, "y": box["y"] + box["height"] / 2, "width": 8, "height": 8}
