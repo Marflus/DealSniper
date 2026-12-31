@@ -1,7 +1,8 @@
-"""Reconnaissance du modèle (catalog.py) et cote faite de prix cherchés sous un plafond (market.py)."""
+"""Reconnaissance du modèle (catalog.py, utils/spelling.py), cote faite de prix cherchés sous un plafond (market.py)."""
 
 import asyncio
 import sqlite3
+from pathlib import Path
 
 import pytest
 
@@ -11,6 +12,16 @@ from dealsniper.engine import Engine
 from dealsniper.market import INDEX_VERSION, Market, SearchCaps, quote_from_rows
 from dealsniper.models import Ad
 from dealsniper.reference import MODELS, reference_price
+from dealsniper.utils.products import matches_all, matches_query, query_words
+from dealsniper.utils.spelling import respell
+from dealsniper.utils.text import first_keyword, normalize, tidy
+from dealsniper.watch import matches
+
+TITLES = Path(__file__).with_name("titres")
+
+
+def titles(name):
+    return [line for line in (TITLES / name).read_text(encoding="utf-8").splitlines() if line and line[0] != "#"]
 
 
 @pytest.mark.parametrize("title, key", [
@@ -30,6 +41,41 @@ def test_known_models(title, key):
     assert known_model(title) == key
 
 
+def test_titles_as_people_write_them():
+    """« Mac boock Air13 », « IPhone13pro », « T14 i5-1135G7 », « PS5 slim, vendeur pro » : tests/titres/modeles.txt."""
+    wanted = dict(line.rsplit("|", 1) for line in titles("modeles.txt"))
+    assert {title: read for title, model in wanted.items() if (read := known_model(title) or "-") != model} == {}
+
+
+def test_only_device_names_are_corrected():
+    for title in ("Teinture Dylon noire", "Montre Swatch", "Peluche Stitch", "Pro cook poêle 28 cm", "Matita trucco",
+                  "Altitude 4810 livre", "iPhone 12 128 Go Pro", "Go kart enfant", "Sonos Play:5", "Clavier PS/2",
+                  "Lot de 3 switch HDMI", "Drone DJI Mini 2", "Table 120 x 80 cm", "Projecteur galaxie enfant"):
+        assert tidy(title) == normalize(title)
+    every = [line.split("|")[0] for name in ("modeles.txt", "appareils.txt", "pieces.txt", "gardees.txt")
+             for line in titles(name)]
+    assert [t for t in every if respell(tidy(t)) != tidy(t)] == []  # corriger deux fois ne change rien
+
+
+def test_searches_find_misspelt_ads():
+    assert matches_all("Trotinette Xiaomi M365", query_words("trottinette xiaomi"))
+    assert matches_query("Raspbery Pi 4", query_words("raspberry pi 4")) and matches_all("I-Phone 13", ["iphone", "13"])
+    assert not matches_all("Trompette Xiaomi", query_words("trottinette xiaomi"))
+    assert not matches_all("Montre Swatch", query_words("switch"))
+    # vos mots-clés, écrits comme vous voulez, face à un titre remis au propre
+    assert first_keyword(tidy("Mac boock Pro 2015"), ["mac book"]) and first_keyword(tidy("Macbook Pro"), ["mac book"])
+
+
+def test_a_watch_follows_the_model_whatever_the_title():
+    watch = [{"query": "thinkpad t480", "max_price": 120}]
+    ad = Ad(title="Lenovo T480 i5 8 Go", url="https://www.vinted.fr/items/1-x", source="vinted", price=90)
+    assert matches(ad, watch)
+    ad.title = "Thinpad T480"
+    assert matches(ad, watch)
+    ad.title = "Lenovo T470 i5"
+    assert not matches(ad, watch)
+
+
 def test_lots():
     titles = ("Lot de 3 ThinkPad T480", "ThinkPad T480 x2", "ThinkPad T480", "PS5 + lot de 5 jeux")
     assert [quantity(t) for t in titles] == [3, 2, 1, 1]
@@ -39,7 +85,7 @@ def test_lots():
 def test_reference_uses_the_recognised_model():
     assert reference_price("Lenovo T480 i5 8 Go") == MODELS["thinkpad t480"]  # sans le mot « thinkpad »
     assert reference_price("Dell Latitude E7470") == reference_price("Dell Latitude 7470") == MODELS["latitude 7470"]
-    assert reference_price("MacBook Pro 14 M1 Pro 16 Go") is None  # pas le prix d'un M1 simple
+    assert reference_price("MacBook Pro 14 M1 Pro 16 Go") == MODELS["macbook pro m1 pro"]  # pas le prix d'un M1 simple
     assert reference_price("PC gamer RTX 3070") is None  # un PC complet, pas la carte graphique
 
 
@@ -51,11 +97,14 @@ def test_every_reference_is_a_model_of_the_catalog():
 
 def test_names_written_another_way():
     assert known_model("Apple iPad 10.2 2021 64 Go") == "ipad 9"
-    assert known_model("iPad Pro 11 2021") == "ipad pro 11 2021"
+    assert known_model("iPad Pro 11 2021") == known_model("iPad Pro 11 3ème génération") == "ipad pro 11 m1"
     assert known_model("Samsung S23 128 Go") == "galaxy s23"
     assert known_model("Samsung Tab S6 Lite") == "galaxy tab s6 lite"
     assert known_model("SSD Samsung M2 1 To") is None
     assert known_model("Microsoft Surface Pro 2017") == "surface pro 5"
+    for same in ("ThinkPad T14 Gen 1", "ThinkPad T14 i5-10310U"):  # première génération, dite ou devinée
+        assert reference_price(same) == MODELS["thinkpad t14"]
+    assert reference_price("HP EliteBook 845 G7") == MODELS["elitebook 840 g7"]  # la version AMD
 
 
 def test_quote_built_under_a_price_cap_is_flagged():

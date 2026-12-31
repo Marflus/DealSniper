@@ -40,7 +40,7 @@ from .models import Ad
 from .parts import configured, repair_cost, stated_fault
 from .reference import reference_price
 from .utils.products import NOT_THE_DEVICE, accessory_kind, matches_query, query_alternatives, query_words
-from .utils.text import affirmed_keyword, first_keyword, normalize
+from .utils.text import affirmed_keyword, first_keyword, normalize, tidy
 
 log = logging.getLogger(__name__)
 
@@ -52,7 +52,7 @@ ENOUGH_ADS = 20          # à partir de là, la cote se passe du prix de référ
 SIMILAR = "~"            # début de clé d'une gamme ou d'une recherche : annonces semblables, modèles mélangés
 SIMILAR_MIN = 8          # annonces semblables nécessaires…
 SIMILAR_SPREAD = 2.5     # … et écart maximum entre leurs quartiles : au-delà, elles n'ont rien de semblable
-INDEX_VERSION = 3        # à augmenter quand les règles de reconnaissance changent : les prix vus sont réindexés
+INDEX_VERSION = 4        # à augmenter quand les règles de reconnaissance changent : les prix vus sont réindexés
 
 # Mots-clés de catégorie trop vagues pour identifier un modèle (« pc portable 15 » ne veut rien dire).
 GENERIC = {"pc portable", "ordinateur portable", "laptop", "mini pc", "mini-pc", "tv", "ecran", "moniteur",
@@ -97,7 +97,7 @@ def category_brands(config: dict[str, Any]) -> list[str]:
 @lru_cache(maxsize=4096)
 def _brand(brand: str) -> tuple[str, re.Pattern[str] | None]:
     """Mot-clé normalisé et son expression compilée (mot entier) ; None pour un mot trop vague."""
-    b = normalize(brand)
+    b = tidy(brand)
     if not b or b in GENERIC:
         return b, None
     return b, re.compile(r"(?<![a-z0-9])" + re.escape(b) + r"(?![a-z0-9])")
@@ -127,7 +127,7 @@ def quote_key(title: str, config: dict[str, Any], brands: list[str] | None = Non
 
 
 def _brand_and_number(title: str, brands: list[str]) -> str | None:
-    text = normalize(title)
+    text = tidy(title)
     best: tuple[int, str] | None = None
     for brand in brands:
         b, pattern = _brand(brand)
@@ -165,7 +165,7 @@ def fingerprint(ad: Ad, brands: list[str]) -> str | None:
         return None
     key = model_key(ad.title, brands)
     if not key:
-        words = [t for t in re.findall(r"[a-z0-9]+", normalize(ad.title)) if len(t) > 1 and t not in STOPWORDS]
+        words = [t for t in re.findall(r"[a-z0-9]+", tidy(ad.title)) if len(t) > 1 and t not in STOPWORDS]
         if len(words) < 3:
             return None
         key = " ".join(sorted(set(words[:6])))

@@ -1,0 +1,290 @@
+# Modèle attendu pour chaque titre (titre|modèle), « - » : aucun modèle reconnu. Vérifié par test_catalog.py.
+# Une lecture fausse ? Ajouter ici le titre et le bon modèle suffit à en faire un test.
+# --- mal orthographiés, collés ou coupés, et faux amis
+Mac boock Air13 2017|macbook air 2017
+HP Elite Book 840 G5|elitebook 840 g5
+IPhone13pro 128go|iphone 13 pro
+iPhone 11 promax|iphone 11 pro max
+iPhone X 64 Go|iphone x
+iPhoneXR|iphone xr
+IphoneSE 2020|iphone se 2020
+I Phone 12|iphone 12
+I-Phone 11|iphone 11
+Thinpad T480|thinkpad t480
+Think Pad T480|thinkpad t480
+Lenovo Think Centre M73|thinkcentre m73
+Lenovo thinkcenter M720q|thinkcentre m720q
+Play 4 slim 500 Go|ps4
+Play Station 4|ps4
+PS 4 pro|ps4 pro
+PS4pro|ps4 pro
+PS5slim|ps5
+Sonos Play 5|sonos play 5
+X Box one s|xbox one s
+Xbox Serie X|xbox series x
+Galaxie S21|galaxy s21
+Projecteur galaxie|-
+Mac Air 2015|macbook air 2015
+Mac Pro 13 pouces 2015|macbook pro 2015
+Mac Pro 2013 Xeon|-
+Swich OLED|nintendo switch oled
+Montre Swatch|-
+Peluche Stitch|-
+Teinture Dylon|-
+Dysson V8|dyson v8
+Matita trucco|-
+Makitta DHP484|makita dhp484
+Go Pro Hero9|gopro hero 9
+iPhone 12 128 Go Pro|iphone 12
+Samsung S21ultra|galaxy s21 ultra
+Samsumg S20FE|galaxy s20 fe
+Surface Pro7 i5|surface pro 7
+iPad Air4|ipad air 4
+ipad mini5|ipad mini 5
+AirPods Pro2|airpods pro 2
+Air pods|airpods
+Nitendo switch2|nintendo switch 2
+Lot de 3 thinkpads|-
+Altitude 4810|-
+Mike Tyson|-
+Bose Quiet confort 45|bose quietcomfort 45
+De Walt DCD796|dewalt dcd796
+Bose Sound link mini II|bose soundlink mini 2
+Opti plex 7050|optiplex 7050
+Pro book 450 g5|probook 450 g5
+Z Book 15 G3|zbook 15 g3
+Macbook M1Pro 14|macbook pro m1 pro
+Apple whatch série 8|apple watch 8
+Montre gamin|-
+Boch vase|-
+xbox360|xbox 360
+x box 360|xbox 360
+Raspbery Pi 4|raspberry pi 4
+Hoverboard Go|-
+Think Pads T480|thinkpad t480
+Nintendo Switch pro controller|nintendo switch
+Pro cook poêle|-
+I love Paris|-
+Go kart|-
+De Waltt|-
+# --- le détail qui fait le prix : génération, puce, taille, « Pro » qui n'en est pas un
+Samsung Galaxy Watch 4 44mm|galaxy watch 4
+Google Pixel Watch 2|google pixel watch 2
+Huawei Watch 3|huawei watch 3
+Apple Watch 45 mm Series 7|apple watch 7
+Apple Watch Nike Series 6 44mm|apple watch 6
+Apple Watch Ultra 2|apple watch ultra 2
+PS5 slim, vendeur pro|ps5
+PS4 avec Pro Evolution Soccer|ps4
+PS4 1To Pro|ps4 pro
+ThinkPad T14 i5 11e gen 16 Go|thinkpad t14 gen 2
+ThinkPad T14 i5-1135G7 16 Go 512 Go|thinkpad t14 gen 2
+Lenovo ThinkPad E14 Ryzen 5 4500U|thinkpad e14 gen 2
+ThinkPad X1 Carbon 2018 i5|thinkpad x1 carbon gen 6
+ThinkPad X1 Carbon i5-8265U|thinkpad x1 carbon gen 7
+ThinkPad X1 Carbon 6 i7|thinkpad x1 carbon gen 6
+ThinkPad X1 Carbon 14 pouces i5|thinkpad x1 carbon
+ThinkPad T 14 Gen 2|thinkpad t14 gen 2
+MacBook Pro M1 pro 13 pouces|macbook pro m1
+Macbook M1 pro 13 pouces|macbook pro m1
+MacBook M1 8 Go|macbook air m1
+MacBook Air M1 pro|macbook air m1
+MacBook Air 2022|macbook air m2
+MacBook Pro 2019 16 pouces i9|macbook pro 2019 16
+iPhone SE 2ème génération|iphone se 2020
+iPhone SE 2 64 Go|iphone se 2020
+iPhone SE 2022|iphone se 2022
+iPhone 8+ 64 Go|iphone 8 plus
+Samsung Galaxy A52s 5G|galaxy a52s
+Samsung S9 64 Go|galaxy s9
+Samsung Galaxy S21 5G Ultra|galaxy s21 ultra
+Milwaukee M18 fuel visseuse|-
+Milwaukee M18 lot de 2|-
+Milwaukee M18 FUEL FPD2|milwaukee m18fpd2
+Milwaukee M18 FPD3-0X|milwaukee m18fpd3
+Canon 5D Mark II|canon 5d 2
+Canon 5D Mark 2|canon 5d 2
+Sony A7 III|sony a7 3
+Sony A7 3|sony a7 3
+Sony A7III|sony a7 3
+Nintendo 3DS XL|nintendo 3ds xl
+Xiaomi M365|trottinette xiaomi m365
+# --- une ligne ou plus par famille d'appareils
+MacBook Air A2337 2020|macbook air m1
+MacBook Pro A2779 2023|macbook pro m2 pro
+MacBook Pro A1990 2018|macbook pro 2018 15
+MacBook Pro A1989 2018|macbook pro 2018
+MacBook Pro 2019 A2141|macbook pro 2019 16
+MacBook Pro 15 pouces 2015 i7|macbook pro 2015 15
+MacBook Air 2020|macbook air 2020
+MacBook Pro 13 2020 A2289|macbook pro 2020
+iPad Pro 12,9 pouces 2018 64 Go|ipad pro 12.9 2018
+iPad Pro 12.9 5e génération 128 Go|ipad pro 12.9 m1
+iPad Pro 11 2021|ipad pro 11 m1
+iPad Pro 11 pouces 3ème génération|ipad pro 11 m1
+iPad Pro 11" 2018 256 Go|ipad pro 11 2018
+iPad Pro 2020 11 pouces|ipad pro 11 2020
+iPad Pro M4 11|ipad pro 11 m4
+iPad Pro 13 M4|ipad pro 13 m4
+iPad Pro 9.7 2016|ipad pro 2016
+iPad Pro 10,5 64 Go|-
+iPad Pro 10.5 2017|ipad pro 2017
+iPad Air 2020 64 Go|ipad air 4
+iPad Air 4 64 Go|ipad air 4
+iPad Air 5 M1|ipad air 5
+iPad Air M1 2022|ipad air 5
+iPad Air 11 M2|ipad air m2
+iPad mini 6 64 Go|ipad mini 6
+iPad mini 2021|ipad mini 6
+iPad Mini 2 16 Go|ipad mini 2
+Apple iPad 10.2 2021 64 Go|ipad 9
+iPad 10,2 pouces 2019 32 Go|ipad 7
+iPad 9 64 Go|ipad 9
+iPad 9ème génération 64 Go|ipad 9
+iPad 10 64 Go|ipad 10
+iPad 11 A16 128 Go|ipad 11
+iPad A16|ipad 11
+iPad 2017 32 Go|ipad 5
+iPad Air 32 Go|-
+iPad 16 Go|-
+iPad 7 32 Go|ipad 7
+New Nintendo 3DS XL|nintendo new 3ds xl
+Nintendo New 3DS XL bleu métal|nintendo new 3ds xl
+Console Nintendo 3DS XL blanche|nintendo 3ds xl
+Nintendo 3DS noire|nintendo 3ds
+New 3DS|nintendo new 3ds
+Nintendo 2DS rouge|nintendo 2ds
+New Nintendo 2DS XL|nintendo 2ds xl
+Nintendo 2DS XL blanche et orange|nintendo 2ds xl
+3ds max 2023 licence|-
+Nintendo DS Lite rose|nintendo ds lite
+Console DS lite|nintendo ds lite
+Nintendo DSi XL|nintendo dsi xl
+Nintendo DSi|nintendo dsi
+Nintendo DS|nintendo ds
+Citroën DS3|-
+Game Boy Advance SP|game boy advance sp
+Gameboy SP bleue|game boy advance sp
+GBA SP|game boy advance sp
+Game Boy Advance violette|game boy advance
+Game Boy Color jaune|game boy color
+Gameboy color|game boy color
+GameBoy Colour|game boy color
+Game Boy Pocket|game boy pocket
+Game boy|game boy
+Nintendo Gamecube noire|nintendo gamecube
+Console Game Cube|nintendo gamecube
+Nintendo 64|nintendo 64
+Console N64|nintendo 64
+Nintendo Switch OLED 64 Go|nintendo switch oled
+Super Nintendo complète|super nintendo
+SNES|super nintendo
+Megadrive 2|sega mega drive
+Sega Mega Drive|sega mega drive
+Console Wii blanche|nintendo wii
+Nintendo Wii U 32 Go|wii u
+Wii U|wii u
+PSP 3004 noire|psp
+Sony PSP Go|psp go
+PSP Street E1004|psp street
+PS Vita 2000|ps vita
+Playstation Vita|ps vita
+Psone|ps1
+Meta Quest 2 128 Go|meta quest 2
+Oculus Quest 2|meta quest 2
+Oculus Quest 64 Go|meta quest 1
+Meta Quest 3S 128 Go|meta quest 3s
+Casque VR Quest 3|meta quest 3
+Dragon Quest 3 Switch|-
+Dragon Quest VIII 3DS|nintendo 3ds
+Trottinette Xiaomi M365|trottinette xiaomi m365
+Trotinette electrique Xiaomi Mi Pro 2|trottinette xiaomi pro 2
+Xiaomi Mi Electric Scooter Pro 2|trottinette xiaomi pro 2
+Xiaomi M365 Pro|trottinette xiaomi m365 pro
+Trottinette électrique Xiaomi Pro|trottinette xiaomi m365 pro
+Trottinette Xiaomi Mi 1S|trottinette xiaomi 1s
+Trottinette Xiaomi Essential|trottinette xiaomi essential
+Trottinette électrique Xiaomi Mi 3|trottinette xiaomi 3
+Trottinette Xiaomi 4 Pro|trottinette xiaomi 4 pro
+Trottinette Xiaomi 25 km/h|-
+Trottinette Ninebot Max G30|trottinette ninebot g30
+Ninebot G30LP|trottinette ninebot g30
+Segway Ninebot Kickscooter Max G30D II|trottinette ninebot g30
+Segway Ninebot ES2|trottinette ninebot es2
+Ninebot F40E|trottinette ninebot f40
+Xiaomi Redmi Note 10 Pro|redmi note 10 pro
+Xiaomi 13 Pro 256 Go|-
+Xiaomi Mi 11|-
+Synology DS218|synology ds218
+NAS Synology DS218+ 8 To|synology ds218+
+Synology DiskStation DS220 plus|synology ds220+
+Synology DS218play|synology ds218play
+Synology DS218j|synology ds218j
+NAS DS920+|synology ds920+
+Synology DS 416 j|synology ds416j
+Synology RS814|synology rs814
+Thermomix TM5|thermomix tm5
+Thermomix TM 31|thermomix tm31
+Vorwerk TM6|thermomix tm6
+TM5 Thermomix|thermomix tm5
+Thermomix Vorwerk TM31|thermomix tm31
+Robot cuisine Thermomix Vorwerk TM6 neuf|thermomix tm6
+HomePod mini|homepod mini
+Apple HomePod Mini blanc|homepod mini
+HomePod 2e génération|homepod 2
+Apple HomePod|homepod
+Apple TV 4K 64 Go|apple tv 4k
+Apple TV HD|apple tv hd
+iPhone Air 256 Go|iphone air
+iPhone 17 Pro Max|iphone 17 pro max
+DJI Mini 2 SE|dji mini 2 se
+DJI Mini 2|dji mini 2
+DJI Mavic Mini|dji mavic mini
+DJI Mavic Air 2|dji mavic air 2
+DJI Mavic 3 Pro|dji mavic 3 pro
+Roborock S7 MaxV Ultra|roborock s7 maxv ultra
+Aspirateur robot Xiaomi Roborock S5 Max|roborock s5 max
+Steam Deck LCD 64 Go|steam deck 64
+AirPods Max|airpods max
+AirPods 3|airpods 3
+AirPods 3e génération|airpods 3
+AirPods 2|airpods 2
+AirPods Pro 2|airpods pro 2
+Apple Watch SE 2|apple watch se 2
+Apple Watch SE 44 mm|apple watch se
+Xbox One S 1 To|xbox one s
+Xbox 360 slim|xbox 360
+Mac mini M4 16/256|mac mini m4
+Mac mini late 2014|mac mini 2014
+Dell XPS 13 9360|dell xps 9360
+Raspberry Pi 4 4 Go|raspberry pi 4 4go
+Raspberry Pi 5 8Go|raspberry pi 5 8go
+Bambu Lab A1 mini|bambu lab a1 mini
+Bambulab P1S combo|bambu lab p1s
+GoPro Hero 9 Black|gopro hero 9
+Samsung Galaxy A54 5G|galaxy a54
+Google Pixel 7 Pro|google pixel 7 pro
+Pixel 6a|google pixel 6a
+ROG Ally Z1 Extreme|rog ally
+Asus ROG Ally X|rog ally x
+Legion Go 512 Go|legion go
+Casque Bose 700|bose 700
+Bose Noise Cancelling Headphones 700|bose 700
+Barre de son Bose Soundbar 700|bose soundbar 700
+Bose QC35 II|bose quietcomfort 35
+Bose SoundLink Revolve+|bose soundlink revolve +
+Sonos Play:5 Gen 2|sonos play 5 gen 2
+Sonos Play 5 2ème génération blanche|sonos play 5 gen 2
+Sonos Beam gen 2|sonos beam 2
+Marshall Acton II bluetooth|marshall acton 2
+Marshall Emberton|marshall emberton
+Dyson V 8 Absolute|dyson v8
+Dyson DC 62|dyson dc62
+ThinkCentre M93p Tiny|thinkcentre m93p
+Lenovo ThinkBook 14 G2|thinkbook 14 gen 2
+Dell XPS 15 9560|dell xps 9560
+Dell 7490 i5|latitude 7490
+HP 840 G5 i5|elitebook 840 g5
+HP Z440 Xeon|hp z440
+Makita DHP 484 nue|makita dhp484
+Dewalt DCD796 + batterie 5Ah|dewalt dcd796 + batterie

@@ -52,6 +52,8 @@ def test_the_configuration_moves_the_price_both_ways():
     assert spec_bonus("MacBook Air M4 16 Go", "macbook air m4", 900) == 0  # à partir du M4, 16 Go de base
     assert spec_bonus("MacBook Pro 14 M1 Pro 16 Go 512 Go", "macbook pro m1 pro", 900) == 0
     assert spec_bonus("MacBook Pro 14 M1 Pro 32 Go 1 To", "macbook pro m1 pro", 900) == 0.25
+    assert spec_bonus("MacBook Pro 15 2018 i7 16 Go 256 Go", "macbook pro 2018 15", 350) == 0  # i7 et 16 Go d'office
+    assert spec_bonus("MacBook Pro 13 2018 i7 16 Go 256 Go", "macbook pro 2018", 260) == 0.25
     assert spec_bonus("iPhone 13 256 Go", "iphone 13", 200) == 0.08
     assert spec_bonus("PS5 neuve sous blister", "ps5", 430) == 0.15
     assert spec_bonus("MacBook Air M1, n'est plus sous garantie", "macbook air m1", 400) == 0

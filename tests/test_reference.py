@@ -9,7 +9,7 @@ def test_reference_ranges_by_model():
     assert reference_price("Steam Deck LCD 512GB") == (320, 380)
     assert reference_price("MacBook Air M1 2020 8/256") == (370, 440)
     assert reference_price("Lenovo ThinkPad T480s i5") == (175, 235)
-    assert reference_price("iPhone 13 128 Go") == (185, 220) and reference_price("iPhone 13 Pro") is None
+    assert reference_price("iPhone 13 128 Go") == (185, 220) and reference_price("iPhone 13 Pro") == (265, 325)
     # jeux, manettes, pièces : jamais le prix de l'appareil
     assert reference_price("Manette PS5 DualSense") is None
     assert reference_price("Clavier Lenovo ThinkPad T480") is None

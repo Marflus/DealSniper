@@ -63,3 +63,12 @@ Raspberry Pi 4 4 Go|35
 Surface Pro 7 i5|140
 PC portable Lenovo ideapad 3|90
 Ordinateur portable HP pavilion ne démarre plus|40
+Thinpad T480 i5 8 Go|90
+Think Pad L480|80
+Mac boock Air 2017|110
+HP Elite Book 840 G5|100
+Lenovo thinkcenter M720q|85
+Dysson V8 ne charge plus|40
+Trotinette xiaomi m365|120
+Swich OLED nintendo|130
+Play Station 5 digitale|280

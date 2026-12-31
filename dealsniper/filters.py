@@ -33,7 +33,7 @@ from .utils.products import (
     query_words,
     same_model,
 )
-from .utils.text import affirmed_keyword, affirmed_match, first_keyword, keyword_spans, normalize
+from .utils.text import affirmed_keyword, affirmed_match, first_keyword, keyword_spans, normalize, tidy
 
 BRAND_SIGNAL = "marque recherchée :"
 SHIP_UNKNOWN = "livraison à vérifier"  # Facebook avec « livrable obligatoire » : envoi non précisé
@@ -45,7 +45,7 @@ log = logging.getLogger(__name__)
 # Plus haut pour une pièce : un écran ou un clavier d'origine peut coûter la moitié de l'appareil.
 LIKE_THE_DEVICE = {"jeu ou accessoire": 0.5, "pièce ou accessoire": 0.75}
 
-RULES_VERSION = 4  # à augmenter quand les règles du filtre changent : les annonces écartées sont réexaminées une fois
+RULES_VERSION = 5  # à augmenter quand les règles du filtre changent : les annonces écartées sont réexaminées une fois
 
 
 def criteria_id(config: dict[str, Any]) -> str:
@@ -110,7 +110,7 @@ def _means_something_else(keyword: str, text: str) -> bool:
 def categorize(ad: Ad, categories: list[dict[str, Any]]) -> dict[str, Any] | None:
     """Catégorie de l'annonce, d'après son titre, puis son modèle (« Lenovo T480 » est un ThinkPad, « HP 840 G5 » un
     EliteBook), puis sa description, qui cite souvent d'autres modèles."""
-    title, model = normalize(ad.title), known_model(ad.title) or ""
+    title, model = tidy(ad.title), known_model(ad.title) or ""
     family = " ".join(w for w in model.split() if not any(c.isdigit() for c in w))  # « elitedesk mini »
     for text in (title, f"{model} | {family}", normalize(ad.description[:300])):
         for cat in categories:
@@ -156,7 +156,7 @@ def accessory_of(ad: Ad, config: dict[str, Any], search: dict[str, Any] | None =
     if low and ad.price is not None and ad.price_mode != "enchere" and ad.price >= LIKE_THE_DEVICE[kind] * low:
         return None
     if kind.startswith("pièce") and not model:
-        title = normalize(ad.title)
+        title = tidy(ad.title)
         named = any(first_keyword(title, cat.get("keywords") or []) for cat in config["categories"])
         if not named and not (search and only_for_a_device(ad.title)):
             return None
@@ -340,7 +340,7 @@ def check(ad: Ad, config: dict[str, Any]) -> str | None:
     if reason:
         return reason
 
-    title_n = normalize(ad.title)
+    title_n = tidy(ad.title)
     full_n = f"{title_n} {normalize(ad.description)}"
 
     excluded = (filters.get("global_exclude_keywords") or []) + (cat.get("exclude_keywords") or [])

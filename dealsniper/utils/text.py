@@ -8,6 +8,8 @@ from functools import lru_cache
 
 from bs4 import BeautifulSoup
 
+from .spelling import respell
+
 _WS_RE = re.compile(r"\s+")
 
 
@@ -46,8 +48,12 @@ def normalize(text: str | None) -> str:
         return ""
     if not text.isascii():  # texte ASCII : ni accents ni formes à décomposer
         text = unicodedata.normalize("NFKD", text).translate(_STRIP_ACCENTS)
-    text = text.replace("’", "'").replace(" ", " ")
-    return _WS_RE.sub(" ", text.lower()).strip()
+    return " ".join(text.replace("’", "'").lower().split())  # split() : tout espace, insécable compris
+
+
+def tidy(title: str | None) -> str:
+    """`normalize`, noms d'appareils remis au propre : « Mac boock Air13 » → « macbook air 13 »."""
+    return respell(normalize(title))
 
 
 def contains_keyword(text_normalized: str, keyword: str) -> bool:
@@ -65,11 +71,13 @@ _BEFORE, _AFTER = r"(?<![a-z0-9])", r"(?![a-z0-9])"  # mot entier
 
 @lru_cache(maxsize=8192)
 def _keyword_core(keyword: str) -> str | None:
-    """Cœur de l'expression d'un mot-clé (sans les bornes de mot) : accords tolérés après une lettre."""
+    """Cœur de l'expression d'un mot-clé (sans les bornes de mot) : accords tolérés après une lettre ; « mac book »
+    trouve aussi « macbook », donc un titre remis au propre."""
     kw = normalize(keyword)
     if not kw:
         return None
-    return re.escape(kw) + (r"(?:e|s|es|x)?" if kw[-1].isalpha() else "")
+    return "|".join(re.escape(form) + (r"(?:e|s|es|x)?" if form[-1].isalpha() else "")
+                    for form in dict.fromkeys((kw, respell(kw))))
 
 
 @lru_cache(maxsize=8192)
@@ -77,7 +85,7 @@ def _keyword_pattern(keyword: str) -> re.Pattern[str] | None:
     """Expression compilée d'un mot-clé, gardée en mémoire : les mêmes mots-clés sont testés sur chaque
     annonce (normaliser et compiler à chaque fois coûtait l'essentiel du temps du filtre)."""
     core = _keyword_core(keyword)
-    return re.compile(_BEFORE + core + _AFTER) if core else None
+    return re.compile(f"{_BEFORE}(?:{core}){_AFTER}") if core else None
 
 
 def first_keyword(text_normalized: str, keywords: list[str] | tuple[str, ...] | None) -> str | None:

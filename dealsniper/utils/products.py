@@ -11,7 +11,8 @@ from __future__ import annotations
 import re
 from functools import lru_cache
 
-from .text import _keyword_pattern, first_keyword, normalize
+from .spelling import misspelt
+from .text import _keyword_pattern, first_keyword, tidy
 
 # Plateformes de jeu : une console se nomme en tête de titre ; un jeu ou un accessoire les cite après.
 PLATFORMS = ("nintendo switch", "switch", "ps5", "ps4", "ps3", "ps2", "playstation", "xbox", "wii u", "wii",
@@ -122,6 +123,7 @@ _COUNTED = re.compile(
 _FOR_PARTS = re.compile(r"\b(?:pour|pr|en|ou) pieces?(?: detachees?)?\b")  # « HS pour pièces détachées » : l'appareil
 
 
+@lru_cache(maxsize=4096)  # demandé pour le jeu, la pièce, puis les mots d'accessoire
 def _what_is_sold(text: str) -> str:
     """Titre normalisé sans les pièces citées pour décrire l'état ou le contenu de l'appareil vendu."""
     words = _WORD_RE.findall(text)
@@ -132,7 +134,7 @@ def _what_is_sold(text: str) -> str:
         text = pattern.sub(" ", text)
     while (shorter := _COUNTED.sub(r"\1", text)) != text:  # « 2 manettes 3 jeux » : l'un après l'autre
         text = shorter
-    return re.sub(r"\s+", " ", text).strip()
+    return " ".join(text.split())
 
 
 def game_or_accessory(title: str) -> str | None:
@@ -141,7 +143,7 @@ def game_or_accessory(title: str) -> str | None:
     Seulement quand le titre cite une plateforme : une console se nomme en tête (« Nintendo Switch OLED », « PS5
     digital + manette ») ou dit « console » ; quand la plateforme n'arrive qu'après le nom d'un produit, ou que le
     titre commence par « jeu », « manette »…, c'est un jeu ou un accessoire."""
-    text = _what_is_sold(normalize(title))
+    text = _what_is_sold(tidy(title))
     starts = [m.start() for p in PLATFORMS if (pattern := _keyword_pattern(p)) and (m := pattern.search(text))]
     if not starts:
         return None  # pas une plateforme de jeu : rien à dire
@@ -167,7 +169,7 @@ def part_or_accessory(title: str) -> str | None:
     """« pièce ou accessoire » quand le titre vend une pièce détachée ou un accessoire seul
     (« Ventilateur ThinkPad T480 », « Clavier … T480 », « Chargeur seul »), et non l'appareil : sans ce
     signal, l'IA estimait un ventilateur à 6 € au prix d'un ThinkPad réparé (135 €)."""
-    text = _what_is_sold(normalize(title))
+    text = _what_is_sold(tidy(title))
     words = _WORD_RE.findall(text)
     while words and (words[0] in _LEADING or re.fullmatch(r"x?\d{1,2}x?", words[0])):
         words = words[1:]
@@ -206,7 +208,7 @@ _ACCESSORY_WORDS = {_stem(w).replace("-", "")
 def accessory_words(text: str) -> frozenset[str]:
     """Mots de pièce ou d'accessoire réellement vendus par un titre, ou visés par une recherche (« sans batterie » et
     « clavier HS » n'en vendent pas)."""
-    words = {_stem(w).replace("-", "") for w in _WORD_RE.findall(_what_is_sold(normalize(text)))}
+    words = {_stem(w).replace("-", "") for w in _WORD_RE.findall(_what_is_sold(tidy(text)))}
     return frozenset(words & _ACCESSORY_WORDS)
 
 
@@ -222,7 +224,7 @@ _QUERY_STOPWORDS = {"de", "du", "des", "la", "le", "les", "et", "avec", "sans", 
 
 def query_words(query: str) -> list[str]:
     """Mots significatifs d'une recherche (« chaussures blanches taille 43 » → chaussure, blanche, taille, 43)."""
-    words = [w.strip("'-") for w in _WORD_RE.findall(normalize(query))]
+    words = [w.strip("'-") for w in _WORD_RE.findall(tidy(query))]
     return [_stem(w) for w in words if w and w not in _QUERY_STOPWORDS]
 
 
@@ -230,7 +232,7 @@ def query_words(query: str) -> list[str]:
 def _tokens(text: str) -> tuple[str, ...]:
     """Mots du texte (« mini-pc » en compte deux), plus les mots voisins collés : « mac book » → « macbook »,
     « joy-con » → « joycon »."""
-    tokens = [t for w in _WORD_RE.findall(normalize(text)) for t in w.strip("'").split("-") if t]
+    tokens = [t for w in _WORD_RE.findall(tidy(text)) for t in w.strip("'").split("-") if t]
     return (*tokens, *(a + b for a, b in zip(tokens, tokens[1:], strict=False)))
 
 
@@ -238,14 +240,14 @@ def matches_query(text: str, words: list[str]) -> bool:
     """Vrai si le texte contient assez de mots de la recherche : un seul pour une recherche d'un ou deux mots,
     la moitié au moins à partir de trois (« macbook air m1 » : « iPad Air » ne suffit plus).
     Début de mot dans les deux sens (« t480 » trouve « t480s », « blanche » trouve « blanc ») ; mots collés
-    aussi (« Mac Book » compte pour « macbook »)."""
+    aussi (« Mac Book » compte pour « macbook »), et une faute dans un mot long (« trotinette »)."""
     if not words:
         return True
     tokens = _tokens(text)
 
     def found(word: str) -> bool:
         word = word.replace("-", "")
-        return any(t.startswith(word) or (len(t) >= 4 and word.startswith(t)) for t in tokens)
+        return any(t.startswith(word) or (len(t) >= 4 and word.startswith(t)) or misspelt(t, word) for t in tokens)
 
     needed = 1 if len(words) < 3 else -(-len(words) // 2)
     return sum(found(w) for w in words) >= needed
@@ -259,7 +261,7 @@ def same_title(a: str, b: str, share: float = 0.6) -> bool:
     """Vrai si deux titres disent la même chose : au moins 60 % de mots communs (« Lenovo ThinkPad T480 i5 8Go » et
     « ThinkPad T480 i5 8 Go »), et non deux annonces différentes d'un même modèle."""
     def words(title: str) -> set[str]:
-        text = re.sub(r"(\d)\s+(go|gb|to|tb|ko|mah|w|cm|mm)\b", r"\1\2", normalize(title))
+        text = re.sub(r"(\d)\s+(go|gb|to|tb|ko|mah|w|cm|mm)\b", r"\1\2", tidy(title))
         return {w for w in re.findall(r"[a-z0-9]+", text) if w not in _TITLE_NOISE}
 
     left, right = words(a), words(b)
@@ -291,6 +293,8 @@ def query_alternatives(query: str) -> list[list[str]]:
 
 
 def matches_all(text: str, words: list[str]) -> bool:
-    """Vrai si tous les mots de la recherche sont dans le texte (début de mot : « t480 » trouve « t480s »)."""
+    """Vrai si tous les mots de la recherche sont dans le texte (début de mot : « t480 » trouve « t480s »), à une
+    faute près dans un mot long."""
     tokens = _tokens(text)
-    return bool(words) and all(any(t.startswith(w.replace("-", "")) for t in tokens) for w in words)
+    return bool(words) and all(any(t.startswith(w) or misspelt(t, w) for t in tokens)
+                               for w in (word.replace("-", "") for word in words))

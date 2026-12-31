@@ -36,7 +36,9 @@ BOUNDS = (-0.5, 1.0)
 _COMPUTER = re.compile(r"^(?:thinkpad|thinkcentre|thinkstation|latitude|precision|optiplex|elitebook|elitedesk|"
                        r"probook|prodesk|zbook|macbook|imac|mac |surface|dell|hp |xps|lenovo|asus|acer|msi)")
 _APPLE = re.compile(r"^(?:macbook|imac|mac )")
-_APPLE_PRO, _APPLE_M4 = re.compile(r" m\d (?:pro|max|ultra)"), re.compile(r" m[4-9]\b")  # base : 16 Go/512 Go ; 16 Go
+# Configuration de base : 16 Go et 512 Go (M1 Pro, 16 pouces), 16 Go (M4, 15 pouces) ; i7 d'office en 15 et 16 pouces.
+_APPLE_PRO = re.compile(r" m\d (?:pro|max|ultra)| 20\d\d 16$")
+_APPLE_16GB, _APPLE_I7 = re.compile(r" m[4-9]\b| 20\d\d 15$"), re.compile(r" 20\d\d 1[56]$")
 _PHONE = re.compile(r"^(?:iphone|ipad|galaxy|google pixel|redmi|oneplus)")
 # Mémoire DDR3, deux fois moins chère : ThinkPad jusqu'au T450, OptiPlex 9020, EliteDesk G1…
 _DDR3 = re.compile(r"^(?:thinkpad (?:[tlxe][2-5][0-5]0[a-z]*$|[tle][45]60$|w5[0-4]|x1 carbon gen [1-3]$)|"
@@ -136,9 +138,9 @@ def spec_bonus(text: str, model: str, price: float) -> float:
     words = flat(text)
     share, config, cpu = 0.0, specs(text), _CPU_RE.search(words)
     if _APPLE.match(model):  # mémoire soudée : l'écart suit le prix du Mac
-        pro, recent = _APPLE_PRO.search(model), _APPLE_M4.search(model)
-        share = 0.15 * ((config.ram or 0) > (16 if pro or recent else 8)) \
-            + 0.10 * ((config.disk or 0) > (512 if pro else 256)) + 0.10 * bool(cpu and cpu.lastindex == 1)
+        pro, better_cpu = _APPLE_PRO.search(model), cpu and cpu.lastindex == 1 and not _APPLE_I7.search(model)
+        share = 0.15 * ((config.ram or 0) > (16 if pro or _APPLE_16GB.search(model) else 8)) \
+            + 0.10 * ((config.disk or 0) > (512 if pro else 256)) + 0.10 * bool(better_cpu)
     elif _COMPUTER.match(model) and price > 0:
         share = CPU[(cpu.lastindex or 2) - 1] if cpu else 0.0
         if config.ram:
