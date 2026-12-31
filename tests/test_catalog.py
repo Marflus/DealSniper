@@ -5,7 +5,7 @@ import sqlite3
 
 import pytest
 
-from dealsniper.catalog import known_model, quantity, spec_bonus
+from dealsniper.catalog import known_model, quantity
 from dealsniper.db import Database
 from dealsniper.engine import Engine
 from dealsniper.market import INDEX_VERSION, Market, SearchCaps, quote_from_rows
@@ -34,17 +34,6 @@ def test_lots():
     titles = ("Lot de 3 ThinkPad T480", "ThinkPad T480 x2", "ThinkPad T480", "PS5 + lot de 5 jeux")
     assert [quantity(t) for t in titles] == [3, 2, 1, 1]
     assert quantity("Lot ThinkPad HS") is None  # nombre inconnu : cote impossible à calculer
-
-
-def test_spec_bonus_reads_the_configuration():
-    assert spec_bonus("ThinkPad T480 i7 32 Go 1 To SSD", "thinkpad t480") == 0.30
-    assert spec_bonus("ThinkPad T480 i5 8 Go 128 Go SSD", "thinkpad t480") == 0  # 128 Go de disque, pas de mémoire
-    assert spec_bonus("MacBook Air M1, n'est plus sous garantie", "macbook air m1") == 0
-    assert spec_bonus("MacBook Air M1 2020 8/256", "macbook air m1") == 0  # version de base
-    assert spec_bonus("MacBook Air M1 16/512", "macbook air m1") == 0.25
-    assert spec_bonus("MacBook Air M1 16 Go 256 Go SSD", "macbook air m1") == 0.15
-    assert spec_bonus("MacBook Air M4 16 Go", "macbook air m4") == 0  # à partir du M4, 16 Go de base
-    assert spec_bonus("PS5 neuve sous blister", "ps5") == 0.15
 
 
 def test_reference_uses_the_recognised_model():

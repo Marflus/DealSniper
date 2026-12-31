@@ -89,10 +89,22 @@ def test_truncated_quote_is_only_a_floor():
 
 
 def test_better_configuration_may_exceed_the_median():
-    item = ad("ThinkPad T480 i7 32 Go", source="ebay", market=quoted(200, bonus=0.25))
-    assert analyzer.make_realistic(raw(300), item)["valeur_typique"] == 250
-    assert "cote 200 € en état de marche (8 annonces), jusqu'à 250 € pour cette configuration" in \
+    item = ad("ThinkPad T480 i7 32 Go", source="ebay", market=quoted(200))  # i7 : + 10 %, 32 Go : + 90 €
+    assert analyzer.make_realistic(raw(400), item)["valeur_typique"] == 310
+    assert "cote 200 € en état de marche (8 annonces), jusqu'à 310 € pour cette configuration" in \
         analyzer.format_ad(1, item, 100)
+
+
+def test_smaller_configuration_is_worth_less_than_the_median():
+    """Un Celeron avec 4 Go n'a pas la cote d'un i5 avec 8 Go : plafond et plancher descendent."""
+    item = ad("ThinkPad T480 Celeron 4 Go", source="ebay", market=quoted(200))  # - 35 %, - 20 €
+    assert analyzer.make_realistic(raw(200), item)["valeur_typique"] == 110
+    assert analyzer.make_realistic(raw(75), item)["valeur_typique"] == 88  # 80 % de 110 €
+    assert "plutôt 110 € pour cette configuration" in analyzer.format_ad(1, item, 100)
+    unseen = ad("ThinkPad T480 Celeron 4 Go", source="ebay")  # sans cote : le repère (165-225 €) descend aussi
+    assert analyzer.make_realistic(raw(200), unseen)["valeur_typique"] == pytest.approx(126, abs=1)
+    assert "repère 165-225 € en état de marche, plutôt 126 € pour cette configuration" in \
+        analyzer.format_ad(1, unseen, 100)
 
 
 def test_auction_and_unknown_price_are_never_rated_as_sure_deals():

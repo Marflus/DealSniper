@@ -4,7 +4,8 @@ Classer par bénéfice affiché met en tête… les valeurs surestimées : plus 
 l'annonce paraît belle. Cinq corrections, essayées sur des milliers d'annonces simulées de valeur connue :
 - valeur prudente : l'estimation est ramenée vers ce que le prix demandé laisse deviner (un vendeur sait à peu près ce
   que vaut son objet), d'autant plus que sa source est fragile ;
-- réparation : elle ne réussit pas toujours ; ratée, l'appareil se revend pour pièces ;
+- réparation : elle ne réussit pas toujours ; ratée, l'appareil se revend pour pièces (dans un PC, la mémoire et le
+  disque seuls valent parfois plus que le reste) ;
 - prix trop beau : arnaque ou contrefaçon possible, moins grave sur un site qui protège l'achat ;
 - négociation : une remise de 10 % s'obtient souvent, une de 30 % rarement ;
 - remise en main propre : la route et le temps comptent (60 km pour gagner 20 €, non ; pour 200 €, oui).
@@ -18,6 +19,7 @@ import math
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Any
 
 from .costs import RESALE_COSTS, net_margin
@@ -34,7 +36,8 @@ FRAGILE = 0.70  # en dessous, la valeur est à confirmer quand le prix frôle l'
 ASKED, ASKED_BROKEN = 0.85, 0.65  # prix demandé / valeur en marche ; en panne : (prix + pièce) / valeur réparé
 KNOWN_FAULT, UNKNOWN_FAULT = (0.55, 0.04), (0.25, 0.05)  # chances de réparer : (base, par point de facilité)
 FOR_PARTS = 0.25   # réparation ratée : revente pour pièces, en part de la valeur…
-WASTED_PART = 0.5  # … et la pièce n'est perdue qu'une fois sur deux (on voit souvent avant de l'acheter)
+SALVAGED = 0.7     # … ou sa mémoire et son disque, s'ils valent plus (moins les frais, et ceux qui ne marchent plus)
+WASTED_PART = 0.5  # la pièce achetée n'est perdue qu'une fois sur deux (on voit souvent avant de l'acheter)
 # (prix / valeur, risque) : annoncé en marche mais beaucoup trop bon marché, c'est souvent une arnaque, un défaut caché
 # ou autre chose que l'appareil. Reliés par des droites.
 TOO_CHEAP = ((0.08, 0.85), (0.15, 0.65), (0.25, 0.38), (0.35, 0.16), (0.50, 0.04), (0.65, 0.0))
@@ -92,9 +95,14 @@ def repair_odds(analysis: Mapping[str, Any]) -> float:
     return min(0.95, base + step * float(5 if ease is None else ease))
 
 
+@lru_cache(maxsize=8192)  # relu à chaque affichage de la liste
+def _often_copied(title: str) -> bool:
+    return COPIED_RE.search(normalize(title)) is not None
+
+
 def copy_risk(title: str, price: float, value: float) -> float:
     """Risque de contrefaçon : objet souvent copié, vendu bien moins cher que l'original d'occasion."""
-    return curve(COPIED, price / value) if COPIED_RE.search(normalize(title)) else 0.0
+    return curve(COPIED, price / value) if _often_copied(title) else 0.0
 
 
 def trip_cost(distance: float | None) -> float:
@@ -104,11 +112,12 @@ def trip_cost(distance: float | None) -> float:
 
 def prospect(title: str, price: float, cost: float, typical: float, piece: float, trust: float,
              analysis: Mapping[str, Any], *, limit: float | None = None, auction: bool = False,
-             protected: bool = False, suspect: bool = True, trip: float = 0.0) -> Prospect:
+             protected: bool = False, suspect: bool = True, trip: float = 0.0, spare: float = 0.0) -> Prospect:
     """Bénéfice espéré d'une annonce affichée `price` € (`cost` tout compris) et estimée `typical` €.
 
     `limit` : achat max, utile pour une enchère ; `suspect` : un prix très bas doit-il inquiéter (pas pour une
-    pièce) ? ; `trip` : coût du déplacement quand il faut aller chercher l'objet."""
+    pièce) ? ; `trip` : coût du déplacement quand il faut aller chercher l'objet ; `spare` : ce que valent, vendus
+    seuls, la mémoire et le disque d'un PC en panne (parts.salvage)."""
     odds = repair_odds(analysis)
     works = odds == 1.0
     asked = cost / ASKED if works else (cost + piece) / ASKED_BROKEN
@@ -119,7 +128,7 @@ def prospect(title: str, price: float, cost: float, typical: float, piece: float
 
     def gain(paid: float) -> float:
         done = net_margin((1 - RESALE_COSTS) * value, paid, piece)
-        failed = FOR_PARTS * value - paid - WASTED_PART * piece
+        failed = max(FOR_PARTS * value, SALVAGED * spare) - paid - WASTED_PART * piece
         lost = 5.0 if protected else paid
         return (1 - risk) * (odds * done + (1 - odds) * failed) - risk * lost - trip
 

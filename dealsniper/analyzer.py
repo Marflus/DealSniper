@@ -9,10 +9,11 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from .catalog import known_model, quantity, spec_bonus
+from .catalog import quantity
 from .config import env
 from .costs import cap_score, cost_of, max_buy, net_margin, price_ratio
 from .models import Ad
+from .parts import configured, memory_prices, part_prices, repair_cost, stated_fault
 from .reference import reference_price
 from .utils.text import truncate
 
@@ -27,7 +28,7 @@ DEFAULT_PRICING = {
 }
 DEAL_TYPES = ("reparation", "revente_directe")
 
-SYSTEM_PROMPT = """Tu es expert en achat-revente d'occasion en France (leboncoin, eBay.fr, Vinted) : surtout l'électronique, mais aussi sport, outillage, électroménager… Toutes les annonces sont en France.
+SYSTEM_PROMPT = f"""Tu es expert en achat-revente d'occasion en France (leboncoin, eBay.fr, Vinted) : surtout l'électronique, mais aussi sport, outillage, électroménager… Toutes les annonces sont en France.
 Pour chaque annonce, estime la rentabilité d'un achat pour revente. type_affaire : "reparation" (objet en panne ou incomplet) ou "revente_directe" (fonctionnel, vendu sous sa cote).
 
 score_rentabilite (1-10), au prix affiché. Marge nette visée : 30 % de la revente, au moins 10 € (un petit objet peut valoir le coup).
@@ -42,12 +43,13 @@ facilite_vente (1-10) : demande en occasion en France. 10 = modèle très recher
 Règles :
 - Montants en euros, prix_total = prix + port + frais du site (« tout compris » s'il est indiqué). Enchère : le prix est l'enchère actuelle, raisonne sur un prix final probable.
 - valeur_revente_estimee : sois PRUDENT. C'est le prix auquel ce modèle exact se VEND réellement entre particuliers en France (leboncoin, eBay vendus) en quelques semaines, une fois réparé : le bas de la fourchette, jamais le prix neuf ni le prix affiché le plus haut. Décote selon l'objet : l'électronique perd vite sa valeur (un ordinateur de plus de 5 ans dépasse rarement 250-350 €) ; sport, outillage et électroménager se jugent sur la marque, l'état, l'usure et la saison (skis, vélos : modèle et année comptent). Modèle, année ou configuration inconnus : prends l'entrée de gamme et score ≤ 5.
-- « cote X € » (si fournie) = prix médian réel de ce modèle en état de marche, observé sur les annonces : ta valeur_revente_estimee ne doit pas la dépasser, sauf « jusqu'à Y € » indiqué pour une configuration supérieure.
+- « cote X € » (si fournie) = prix médian réel de ce modèle en état de marche, observé sur les annonces : ta valeur_revente_estimee ne doit pas la dépasser. « jusqu'à Y € pour cette configuration » : elle est supérieure à la configuration courante, Y remplace X. « plutôt Y € pour cette configuration » : elle est inférieure (Celeron, i3, 4 Go, disque dur), ne dépasse pas Y.
 - « cote d'au moins X € » : les annonces les plus chères n'ont pas été vues, la vraie cote est plus haute. Estime le vrai prix du modèle, jamais moins de X.
 - « annonces semblables X-Y € » : prix courants demandés pour la même recherche, modèles et états mélangés. Situe CET objet dans la fourchette d'après son modèle, son âge et son état (en bas s'il est ancien, abîmé ou mal décrit) ; n'en sors que pour une raison visible dans l'annonce.
 - « lot de N » : valeur_revente_estimee et cout_piece_estime valent pour le lot entier.
 - « repère X-Y € » (si fourni) = prix courant d'occasion de ce modèle en état de marche : ta valeur_revente_estimee reste dans cette fourchette (le bas si l'état, la version ou la configuration sont incertains, le haut seulement pour une version haut de gamme ou un très bon état avec accessoires).
-- cout_piece_estime : prix réel de la pièce neuve ou d'occasion + petit matériel ; jamais 0 pour une réparation.
+- cout_piece_estime : prix réel de la pièce neuve ou d'occasion + petit matériel ; jamais 0 pour une réparation. « pièces : écran 50-120 € » (si fourni) = vrais prix des pièces que l'annonce dit cassées ou absentes : reste dans la fourchette.
+- La mémoire et les SSD ont triplé en 2026, oublie leurs anciens prix. D'occasion : {memory_prices()}.
 - marge_nette_estimee = valeur_revente_estimee - prix_total - cout_piece_estime - 10 % de frais.
 - Revente directe : panne_probable = "aucune", cout_piece_estime = 0.
 - Sans description, suppose l'objet conforme à son titre. Un titre court, tronqué ou un modèle inconnu n'est pas un indice d'arnaque ; ne parle d'arnaque que pour un prix < 30 % de la cote sur un produit récent très demandé.
@@ -109,15 +111,24 @@ def _money(value: float | None) -> str:
     return f"{value:.0f}" if float(value).is_integer() else f"{value:.2f}"
 
 
-def _quote_text(market: dict[str, Any]) -> str:
-    """La cote, dite avec sa fiabilité : plancher si les annonces chères manquent, plafond d'une belle configuration."""
+def _for_this_one(usual: float, value: float) -> str:
+    """« , jusqu'à 300 € pour cette configuration » quand elle change nettement le prix courant du modèle."""
+    if abs(value - usual) < 0.03 * usual:
+        return ""
+    word = "jusqu'à" if value > usual else "plutôt"
+    return f", {word} {value:.0f} € pour cette configuration"
+
+
+def _quote_text(ad: Ad) -> str:
+    """La cote, dite avec sa fiabilité : plancher si les annonces chères manquent, corrigée par la configuration."""
+    market = ad.market or {}
     median, count = market["median"], market["count"]
     lot = " pour le lot" if (market.get("quantity") or 1) > 1 else ""
     if market.get("high"):
         return f"annonces semblables {market['low']:.0f}-{market['high']:.0f} €{lot} ({count} annonces)"
     if market.get("truncated"):
         return f"cote d'au moins {median:.0f} €{lot} en état de marche ({count} annonces, les plus chères manquent)"
-    more = f", jusqu'à {median * (1 + market['bonus']):.0f} € pour cette configuration" if market.get("bonus") else ""
+    more = _for_this_one(median, configured(ad.title, ad.description, median, market.get("model")))
     return f"cote {median:.0f} €{lot} en état de marche ({count} annonces){more}"
 
 
@@ -137,10 +148,14 @@ def format_ad(idx: int, ad: Ad, max_chars: int, config: dict[str, Any] | None = 
     if ad.seller_summary:
         parts.append(f"vendeur: {ad.seller_summary}")
     if ad.market:
-        parts.append(_quote_text(ad.market))
+        parts.append(_quote_text(ad))
     if (not ad.market or ad.market.get("truncated")) and (ref := reference_price(ad.title, config)):
-        each = " l'unité" if (quantity(ad.title) or 1) > 1 else ""
-        parts.append(f"repère {ref[0]}-{ref[1]} €{each} en état de marche")
+        units = quantity(ad.title) or 1
+        each = " l'unité" if units > 1 else ""
+        more = _for_this_one(ref[1], configured(ad.title, ad.description, ref[1] * units) / units)
+        parts.append(f"repère {ref[0]}-{ref[1]} €{each} en état de marche{more}")
+    if known := part_prices(ad.title, stated_fault(f"{ad.title}. {ad.description[:400]}")):
+        parts.append("pièces : " + ", ".join(f"{part} {low}-{high} €" for part, (low, high) in known.items()))
     description = truncate(ad.description.replace(ad.title, "").strip(), max_chars)
     if description:
         parts.append(description)
@@ -201,30 +216,37 @@ SIMILAR_BOUNDS = (0.6, 1.25)  # annonces semblables, modèles mélangés : borne
 def typical_value(ai_value: float, ad: Ad, config: dict[str, Any] | None = None) -> tuple[float, str]:
     """(prix de revente typique, source) : l'estimation de l'IA, ramenée dans ce que disent les vrais prix.
 
-    Cote connue : jamais au-dessus (un peu plus pour une configuration haut de gamme), ni très au-dessous quand elle
-    repose sur beaucoup d'annonces ou qu'un prix de référence la complète. Cote tronquée (les annonces chères n'ont pas
-    été vues) : simple plancher. Modèle inconnu mais annonces semblables : bornes larges, contre les valeurs folles.
-    Sinon, repère de prix (reference.py), dans les deux sens : le même Steam Deck était estimé 300 € puis 420 €.
-    Vers le haut, seulement si l'IA parlait déjà de l'appareil entier (≥ 60 % du plancher) : une estimation très basse
-    signale une pièce ou un accessoire non reconnu (« Tige Dyson V15 » à 30 € ne vaudra jamais le prix d'un V15).
+    Cote connue : jamais au-dessus, ni très au-dessous quand elle repose sur beaucoup d'annonces ou qu'un prix de
+    référence la complète. Cote tronquée (les annonces chères n'ont pas été vues) : simple plancher. Modèle inconnu mais
+    annonces semblables : bornes larges, contre les valeurs folles. Sinon, repère de prix (reference.py), dans les deux
+    sens : le même Steam Deck était estimé 300 € puis 420 €. Vers le haut, seulement si l'IA parlait déjà de l'appareil
+    entier (≥ 60 % du plancher) : une estimation très basse signale une pièce ou un accessoire non reconnu (« Tige
+    Dyson V15 » à 30 € ne vaudra jamais le prix d'un V15).
+    La configuration déplace ces bornes (parts.py) : plafond plus haut avec 32 Go, tout plus bas avec un Celeron.
     """
     market = ad.market or {}
     median = float(market.get("median") or 0)
+
+    def scale(price: float) -> tuple[float, float]:
+        """(plancher, plafond) d'un prix courant pour la configuration annoncée."""
+        value = configured(ad.title, ad.description, price, market.get("model")) if price else 0.0
+        return min(price, value), value
+
     if market.get("high"):
         low, high = SIMILAR_BOUNDS[0] * float(market["low"]), SIMILAR_BOUNDS[1] * float(market["high"])
         source = "semblables"
     elif median and not market.get("truncated"):
-        high = median * (1 + float(market.get("bonus") or 0))
+        low, high = scale(median)
         solid = market.get("completed") or int(market.get("count") or 0) >= SOLID_QUOTE
-        low = QUOTE_FLOOR * median if solid else 0.0
+        low = QUOTE_FLOOR * low if solid else 0.0
         source = "cote"
     else:
         ref = reference_price(ad.title, config)
         units = quantity(ad.title) or 1
-        low, high = (float(ref[0] * units), float(ref[1] * units)) if ref else (0.0, 0.0)
-        high *= 1 + spec_bonus(f"{ad.title} {ad.description[:300]}", known_model(ad.title) or "")
+        low, high = (scale(ref[0] * units)[0], scale(ref[1] * units)[1]) if ref else (0.0, 0.0)
         source = "repère" if ref else "cote"
-        low, high = max(low, median), max(high, median) if ref else 0.0
+        floor = scale(median)[0]
+        low, high = max(low, floor), max(high, floor) if ref else 0.0
     if ai_value < DOUBT * low:
         low = 0.0
     value = max(ai_value, low)
@@ -248,17 +270,26 @@ def _raised_score(score: int, ratio: float) -> int:
     return max(score, 7 if ratio <= 1 else 5 if ratio <= 1.25 else score)
 
 
+def _repair(analysis: dict[str, Any], title: str) -> float:
+    """Coût des pièces annoncé par l'IA, ramené dans les vrais prix (jamais 0 pour une réparation)."""
+    piece = float(analysis.get("cout_piece_estime") or 0)
+    if analysis.get("type_affaire") != "reparation":
+        return piece
+    return repair_cost(piece, title, str(analysis.get("panne_probable") or ""))
+
+
 def make_realistic(analysis: dict[str, Any], ad: Ad, haircut: float = 0.9,
                    config: dict[str, Any] | None = None) -> dict[str, Any]:
     """Garde-fou contre l'optimisme du modèle, appliqué en Python (pas de calcul confié à l'IA).
 
     - la revente est ramenée dans les vrais prix (`typical_value`), puis rabotée de `haircut` (0,9 = -10 %, marge de
-      négociation des acheteurs) ;
+      négociation des acheteurs) ; de même pour le coût des pièces d'une réparation (parts.repair_cost) ;
     - la marge est recalculée : revente − coût réel (port et frais acheteur compris) − pièce − 10 % de frais ;
     - la note est plafonnée par le prix : au-dessus de l'achat max (marge visée : 30 %, au moins 10 €), 6/10 au plus ;
       trop cher même en négociant, 4/10 au plus.
     """
-    ai_value, piece = analysis["valeur_revente_estimee"], analysis["cout_piece_estime"]
+    ai_value, ai_piece = analysis["valeur_revente_estimee"], analysis["cout_piece_estime"]
+    piece = _repair(analysis, ad.title)
     typical, source = typical_value(ai_value, ad, config)
     resale = round(typical * haircut, 2)
     limit = max_buy(typical, piece)
@@ -266,8 +297,8 @@ def make_realistic(analysis: dict[str, Any], ad: Ad, haircut: float = 0.9,
     ai_score = analysis["score_rentabilite"]
     if cost is None or ad.price_mode == "enchere":
         # Prix final inconnu : on garde le raisonnement du modèle, moins l'écart de revente.
-        margin = round(analysis["marge_nette_estimee"] - (ai_value - resale), 2)
-        expected = 0.9 * ai_value - piece - analysis["marge_nette_estimee"]  # prix final que l'IA avait en tête
+        margin = round(analysis["marge_nette_estimee"] - (ai_value - resale) - (piece - ai_piece), 2)
+        expected = 0.9 * ai_value - ai_piece - analysis["marge_nette_estimee"]  # prix final que l'IA avait en tête
         ratio = price_ratio(max(expected, cost.total if cost else 0), limit)
         score = cap_score(ai_score, ratio)
         if cost is None:
@@ -278,7 +309,7 @@ def make_realistic(analysis: dict[str, Any], ad: Ad, haircut: float = 0.9,
         score = cap_score(ai_score, ratio)
         if typical > ai_value:
             score = _raised_score(score, ratio)
-    return {**analysis, "valeur_revente_estimee": resale, "marge_nette_estimee": margin,
+    return {**analysis, "valeur_revente_estimee": resale, "marge_nette_estimee": margin, "cout_piece_estime": piece,
             "score_rentabilite": score, "score_ia": ai_score, "valeur_typique": round(typical, 2), "achat_max": limit,
             "valeur_revente_ia": ai_value, "source_revente": source, "cout_reel": cost.total if cost else None,
             "realiste": True}  # marque : garde-fou déjà appliqué
@@ -286,23 +317,24 @@ def make_realistic(analysis: dict[str, Any], ad: Ad, haircut: float = 0.9,
 
 def revalue(analysis: dict[str, Any] | None, item: dict[str, Any],
             config: dict[str, Any] | None = None) -> dict[str, Any] | None:
-    """Annonce déjà notée : sa revente est ramenée dans les prix de référence ACTUELS (reference.py ou
-    `analyzer.reference_prices` ont changé depuis), sans nouvel appel IA. La marge et la note suivent avec `reprice`."""
-    if not analysis or not analysis.get("realiste") or analysis.get("sans_ia") or item.get("market_deep") \
-            or analysis.get("source_revente") == "analyse approfondie" or not analysis.get("valeur_revente_ia"):
+    """Annonce déjà notée : sa revente et le coût de sa réparation suivent les prix ACTUELS (repères, mémoire, pièces :
+    reference.py, parts.py), sans nouvel appel IA. La marge et la note suivent avec `reprice`."""
+    if not analysis or not analysis.get("realiste") or analysis.get("sans_ia") or not analysis.get("valeur_revente_ia"):
         return analysis
-    market = item.get("market") or {}
-    if market.get("median") and not market.get("truncated"):
-        return analysis  # vraie cote : elle ne dépend pas des repères
-    if analysis.get("source_revente") != "repère" and not reference_price(str(item.get("title") or ""), config):
+    out, gained = dict(analysis), 0.0
+    if not item.get("market_deep") and analysis.get("source_revente") != "analyse approfondie":  # sinon : prix vérifié
+        typical, source = typical_value(float(analysis["valeur_revente_ia"]), Ad.from_dict(item), config)
+        if abs(typical - typical_of(analysis)) >= 1:
+            resale = round(typical * float(((config or {}).get("analyzer") or {}).get("resale_haircut", 0.9)), 2)
+            gained = resale - float(analysis.get("valeur_revente_estimee") or 0)
+            out.update(valeur_typique=round(typical, 2), valeur_revente_estimee=resale, source_revente=source)
+    piece = _repair(analysis, str(item.get("title") or ""))
+    spent = piece - float(analysis.get("cout_piece_estime") or 0)
+    if not gained and not spent:
         return analysis
-    typical, source = typical_value(float(analysis["valeur_revente_ia"]), Ad.from_dict(item), config)
-    if abs(typical - typical_of(analysis)) < 1:
-        return analysis
-    before, margin = float(analysis.get("valeur_revente_estimee") or 0), analysis.get("marge_nette_estimee")
-    resale = round(typical * float(((config or {}).get("analyzer") or {}).get("resale_haircut", 0.9)), 2)
-    return {**analysis, "valeur_typique": round(typical, 2), "valeur_revente_estimee": resale, "source_revente": source,
-            "marge_nette_estimee": None if margin is None else round(margin + resale - before, 2)}
+    margin = analysis.get("marge_nette_estimee")
+    return {**out, "cout_piece_estime": piece,
+            "marge_nette_estimee": None if margin is None else round(margin + gained - spent, 2)}
 
 
 def reprice(analysis: dict[str, Any] | None, total: float | None, price_mode: str = "fixe") -> dict[str, Any] | None:

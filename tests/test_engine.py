@@ -717,7 +717,7 @@ def test_price_drop_updates_margin_and_score(monkeypatch, config):
             eng = engine.Engine(config, db, http)
             await eng.process(OneAd(config))
             before = db.ad_data("ebay:300000000001")["analysis"]
-            price["value"] = 110
+            price["value"] = 105
             await eng.process(OneAd(config))
         after = db.search(days=1)[0]
         db.close()
@@ -725,7 +725,7 @@ def test_price_drop_updates_margin_and_score(monkeypatch, config):
 
     before, after = asyncio.run(go())
     assert before["score_rentabilite"] == 4  # marge négative à 170 €
-    assert after["analysis"]["marge_nette_estimee"] == 50 and after["score"] == 8
+    assert after["analysis"]["marge_nette_estimee"] == 50 and after["score"] == 8  # SSD à 25 €, le vrai prix
     assert alerts and alerts[0]["margin"] == 50 and alerts[0]["score"] == 8
 
 

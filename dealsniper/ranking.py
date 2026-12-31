@@ -27,12 +27,24 @@ from textwrap import shorten
 from typing import Any
 
 from .analyzer import typical_of
-from .catalog import known_model, spec_bonus
+from .catalog import quantity
 from .costs import NEGOTIABLE, cost_of, max_buy, net_margin, offer_for, price_ratio
 from .filters import BRAND_SIGNAL, SHIP_UNKNOWN, catch_in_text
-from .market import is_working, stated_flaw
+from .market import guess_repair, is_working, stated_flaw
 from .models import SHIPPING_SITES, UNKNOWN_SHIPPING_SITES, Ad
-from .prospect import COPY_ALERT, FRAGILE, SOLID, UNKNOWN_FAULT_RE, copy_risk, curve, prospect, trip_cost, trust_of
+from .parts import configured, salvage
+from .prospect import (
+    COPY_ALERT,
+    FRAGILE,
+    SALVAGED,
+    SOLID,
+    UNKNOWN_FAULT_RE,
+    copy_risk,
+    curve,
+    prospect,
+    trip_cost,
+    trust_of,
+)
 from .reference import reference_price
 from .tastes import Tastes, taste_of
 from .utils.text import normalize
@@ -76,14 +88,15 @@ def is_accessory(signals: Sequence[str] | None) -> bool:
     return any(s.startswith(("jeu ou accessoire", "pièce ou accessoire")) for s in signals or ())
 
 
-def expected_value(ad: Ad, config: dict[str, Any] | None = None) -> float | None:
-    """Revente typique attendue avant toute analyse : cote du modèle (avec sa configuration), sinon repère de prix."""
-    market = ad.market or {}
-    ref = reference_price(ad.title, config)
-    if market.get("median") and not (market.get("truncated") and ref):
-        return float(market["median"]) * (1 + float(market.get("bonus") or 0))
-    if ref:
-        return sum(ref) / 2 * (1 + spec_bonus(f"{ad.title} {ad.description[:300]}", known_model(ad.title) or ""))
+def value_before_ai(title: str, description: str, market: Mapping[str, Any],
+                    reference: tuple[int, int] | None) -> float | None:
+    """Revente typique attendue avant toute analyse : cote du modèle, sinon repère de prix ; adaptée à la configuration
+    annoncée, et au nombre d'appareils pour un lot."""
+    if market.get("median") and not (market.get("truncated") and reference):
+        median = float(market["median"])
+        return median if market.get("high") else configured(title, description, median, market.get("model"))
+    if reference:
+        return configured(title, description, sum(reference) / 2 * (quantity(title) or 1))
     return None
 
 
@@ -91,17 +104,17 @@ def promise(ad: Ad, config: dict[str, Any] | None = None) -> tuple[bool, bool, f
     """Ordre d'analyse (le plus petit d'abord), utile quand le budget IA ou le plafond d'annonces s'arrête en route :
     veilles, puis appareils au meilleur bénéfice espéré, puis pièces et accessoires. Avant, les moins chères passaient
     d'abord : un support à 6 € devant un ThinkPad T480 à 90 €."""
-    cost, typical = cost_of(ad, config), expected_value(ad, config)
-    accessory = is_accessory(ad.signals)
+    cost, reference, accessory = cost_of(ad, config), reference_price(ad.title, config), is_accessory(ad.signals)
+    typical = value_before_ai(ad.title, ad.description, ad.market or {}, reference)
     points = float(UNKNOWN)  # valeur inconnue : après les bonnes affaires probables, avant ce qui est trop cher
     if cost and typical and not accessory:
         works = is_working(f"{ad.title} {ad.description[:300]}")
-        piece = 0.0 if works else 0.15 * typical  # panne pas encore lue par l'IA : pièce et chances moyennes
-        guess = {"type_affaire": "revente_directe" if works else "reparation"}
-        reference = None if ad.market else reference_price(ad.title, config)
+        piece, fault = (0.0, "aucune") if works else guess_repair(ad.title, ad.description, typical)
+        guess = {"type_affaire": "revente_directe" if works else "reparation", "panne_probable": fault}
         hope = prospect(ad.title, float(ad.price or 0), cost.total, typical, piece,
-                        trust_of(ad.market or {}, {}, reference), guess, limit=max_buy(typical, piece),
-                        auction=ad.price_mode == "enchere", protected=_protected(ad.source))
+                        trust_of(ad.market or {}, {}, None if ad.market else reference), guess,
+                        limit=max_buy(typical, piece), auction=ad.price_mode == "enchere",
+                        protected=_protected(ad.source), spare=salvage(ad.title, ad.description, fault))
         points = curve(GAIN, hope.gain) + curve(RETURN, hope.share)
     hints = [s for s in ad.signals if s != SHIP_UNKNOWN and not is_accessory([s])]
     return not ad.watched, accessory, -round(points + 3 * min(3, len(hints)), 2), cost.total if cost else 1e9
@@ -115,10 +128,12 @@ def rank_item(item: Mapping[str, Any], config: dict[str, Any] | None = None,
     market: Mapping[str, Any] = item.get("market") or {}
     deep: Mapping[str, Any] = item.get("market_deep") or {}
     title, source = str(item.get("title") or ""), str(item.get("source") or "")
+    description = str(item.get("description") or "")
     auction = item.get("price_mode") == "enchere"
     signals = item.get("signals") or []
     accessory = is_accessory(signals)
-    reference = None if deep or market.get("median") else reference_price(title, config)
+    quoted = market.get("median") and not market.get("truncated")
+    reference = None if deep or quoted else reference_price(title, config)
     checked = (deep.get("arnaque") or {}).get("niveau")  # risque d'arnaque jugé par l'onglet Analyse
 
     cost = cost_of(dict(item), config)
@@ -127,7 +142,7 @@ def rank_item(item: Mapping[str, Any], config: dict[str, Any] | None = None,
     ratio = price_ratio(cost.total, limit) if cost and typical else None
     margin = analysis.get("marge_nette_estimee")
     if margin is None and cost and typical:
-        margin = net_margin(0.9 * typical, cost.total, piece)
+        margin = net_margin(typical if deep else 0.9 * typical, cost.total, piece)
 
     good: list[Reason] = []
     bad: list[Reason] = []
@@ -138,7 +153,7 @@ def rank_item(item: Mapping[str, Any], config: dict[str, Any] | None = None,
     checks: list[str] = []  # ce qui empêche de dire « à acheter » les yeux fermés
     flaw = catch = None
     if analysis and not deep and not accessory:  # l'analyse approfondie, elle, lit tout
-        flaw, catch = _in_the_text(title, str(item.get("description") or ""))
+        flaw, catch = _in_the_text(title, description)
         if analysis.get("type_affaire") == "reparation":
             flaw = None  # déjà compté par l'IA
     diagnosis = analysis if flaw is None else _INCOMPLETE if "incomplet" in flaw else _UNSEEN_FAULT
@@ -146,9 +161,15 @@ def rank_item(item: Mapping[str, Any], config: dict[str, Any] | None = None,
     if ratio is not None and typical and cost:
         price = float(item["price"])
         trust = trust_of(market, deep, reference)
-        hope = prospect(title, price, cost.total, typical, piece, trust, diagnosis, limit=limit, auction=auction,
+        repair = max(piece, guess_repair(title, description, typical)[0]) if flaw else piece
+        spare = 0.0
+        if diagnosis.get("type_affaire") == "reparation" and not accessory:
+            spare = salvage(title, description, str(analysis.get("panne_probable") or ""), market.get("model"))
+        hope = prospect(title, price, cost.total, typical, repair, trust, diagnosis, limit=limit, auction=auction,
                         protected=_protected(source), suspect=not accessory and checked != "faible",
-                        trip=0.0 if _delivered(item, source) else trip_cost(item.get("distance_km")))
+                        trip=0.0 if _delivered(item, source) else trip_cost(item.get("distance_km")), spare=spare)
+        if SALVAGED * spare >= 0.5 * cost.total:
+            add(8, f"mémoire et disque : environ {spare:.0f} € à eux seuls")
         points = curve(GAIN, hope.gain) + curve(RETURN, hope.share)
         # Valeur devinée (IA seule, annonces semblables) : si l'estimation prudente dépasse l'achat max, à confirmer.
         unsure = ratio <= 1 and trust < FRAGILE and cost.total > (max_buy(hope.value, piece) or 0)
@@ -176,7 +197,7 @@ def rank_item(item: Mapping[str, Any], config: dict[str, Any] | None = None,
         points -= 8
         add(-12, catch)
         checks.insert(0, catch)
-    points += _trust(analysis, market, deep, reference, str(item.get("description") or ""), add, checks)
+    points += _trust(analysis, market, deep, reference, description, add, checks)
     points += _sale(analysis, add) + _delivery(item, source, add) + _moment(item, now, add)
     if unsure:
         checks.append(CONFIRM)
@@ -308,9 +329,7 @@ def _worth(item: Mapping[str, Any], analysis: Mapping[str, Any], market: Mapping
         return typical_of(dict(analysis)), float(analysis.get("cout_piece_estime") or 0)
     if item.get("status") == "rejected" and is_accessory(item.get("signals")):
         return None, 0.0
-    if market.get("median"):
-        return float(market["median"]) * (1 + float(market.get("bonus") or 0)), 0.0
-    return (sum(reference) / 2, 0.0) if reference else (None, 0.0)
+    return value_before_ai(str(item.get("title") or ""), str(item.get("description") or ""), market, reference), 0.0
 
 
 def _ai_note(analysis: Mapping[str, Any]) -> int | None:

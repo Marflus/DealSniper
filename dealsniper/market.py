@@ -32,11 +32,12 @@ from dataclasses import dataclass, replace
 from functools import lru_cache
 from typing import Any
 
-from .catalog import known_model, quantity, search_targets, spec_bonus
+from .catalog import known_model, quantity, search_targets
 from .costs import cost_of, net_margin, price_ratio
 from .costs import max_buy as highest_buy
 from .filters import asked_for, desirable_brand, wanted_search
 from .models import Ad
+from .parts import configured, repair_cost, stated_fault
 from .reference import reference_price
 from .utils.products import NOT_THE_DEVICE, accessory_kind, matches_query, query_alternatives, query_words
 from .utils.text import affirmed_keyword, first_keyword, normalize
@@ -233,15 +234,13 @@ class Quote:
     source: str  # "annonces" (vues par Deal Sniper) ou "ebay" (échantillon d'occasions)
     truncated: bool = False  # médiane collée au prix max des recherches : la vraie cote est PLUS HAUTE
     quantity: int = 1        # lot : `median` vaut pour tout le lot
-    bonus: float = 0.0       # configuration haut de gamme ou neuf : peut dépasser la médiane d'autant (0,2 = +20 %)
     completed: bool = False  # peu d'annonces : médiane complétée par le prix de référence du modèle
     low: float = 0.0         # annonces semblables (modèle inconnu) : fourchette courante de leurs prix, sinon 0
     high: float = 0.0
 
-    @property
-    def ceiling(self) -> float:
-        """Prix que cette annonce-ci peut atteindre en état de marche."""
-        return self.median * (1 + self.bonus)
+    def value_of(self, ad: Ad) -> float:
+        """Prix que cette annonce-ci peut atteindre en état de marche, d'après sa configuration."""
+        return self.median if self.high else configured(ad.title, ad.description, self.median, self.model)
 
     def as_dict(self) -> dict[str, Any]:
         data: dict[str, Any] = {"model": self.model, "median": self.median, "count": self.count, "source": self.source}
@@ -249,8 +248,6 @@ class Quote:
             data["truncated"] = True
         if self.quantity > 1:
             data["quantity"] = self.quantity
-        if self.bonus:
-            data["bonus"] = self.bonus
         if self.completed:
             data["completed"] = True
         if self.high:
@@ -341,23 +338,36 @@ def free_score(ratio: float | None, desirable: bool = False) -> int:
     return min(score + 1, 10) if desirable and ratio <= 1.6 else score
 
 
+GUESSED_PART = 0.15  # pièce inconnue : 15 % de la valeur de l'appareil, en moyenne
+
+
+def guess_repair(title: str, description: str, typical: float) -> tuple[float, str]:
+    """(coût des pièces, panne) d'une annonce que l'IA n'a pas lue : la pièce que le vendeur dit cassée ou absente, à
+    son vrai prix ; sinon un coût moyen et une panne inconnue ("")."""
+    fault = stated_fault(f"{title}. {description[:400]}")
+    return round(repair_cost(GUESSED_PART * typical, title, fault)), fault
+
+
 def free_estimate(ad: Ad, quote: Quote, haircut: float = 0.9, config: dict[str, Any] | None = None) -> dict[str, Any]:
     """Estimation SANS IA, à partir de la cote du marché seule (mode sans IA).
 
-    Pas de diagnostic de panne ni de facilité : juste une revente et une marge fondées sur les prix réels.
+    Pas de diagnostic : une revente et une marge fondées sur les prix réels, et la pièce que l'annonce dit cassée ou
+    absente (sinon, une panne inconnue).
     """
-    resale = float(round(quote.median * haircut))
+    typical = float(round(quote.value_of(ad)))
+    resale = float(round(typical * haircut))
     cost = None if ad.price_mode == "enchere" else cost_of(ad, config)
-    limit = highest_buy(quote.median)
     brand = bool(desirable_brand(ad))  # annonces semblables (`high`) : estimation approximative, « à vérifier »
     broken = not is_working(f"{ad.title} {ad.description[:200]}")
+    piece, fault = guess_repair(ad.title, ad.description, typical) if broken else (0.0, "aucune")
+    limit = highest_buy(typical, piece)
     return {
         "type_affaire": "reparation" if broken else "revente_directe",
         "score_rentabilite": free_score(price_ratio(cost.total, limit) if cost else None, brand),
-        "panne_probable": "" if broken else "aucune",
+        "panne_probable": fault,
         "valeur_revente_estimee": resale, "valeur_revente_ia": None,
-        "marge_nette_estimee": float(round(net_margin(resale, cost.total))) if cost else None,
-        "cout_piece_estime": 0.0, "valeur_typique": quote.median, "achat_max": limit,
+        "marge_nette_estimee": float(round(net_margin(resale, cost.total, piece))) if cost else None,
+        "cout_piece_estime": piece, "valeur_typique": typical, "achat_max": limit,
         "source_revente": "semblables" if quote.high else "cote",
         "cout_reel": cost.total if cost else None, "sans_ia": True, "realiste": True,
         "marque_recherchee": brand,
@@ -439,7 +449,7 @@ class Market:
             share = unit.count / ENOUGH_ADS
             median, completed = float(round(share * unit.median + (1 - share) * (low + high) / 2)), True
         return replace(unit, median=median * count, quantity=count, truncated=unit.truncated or doubtful,
-                       completed=completed, bonus=spec_bonus(f"{ad.title} {ad.description[:300]}", key))
+                       completed=completed)
 
     async def _quote(self, key: str) -> Quote | None:
         found = _best_view(await self.db.price_rows(key, LOCAL_DAYS))

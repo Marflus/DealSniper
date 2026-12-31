@@ -115,9 +115,11 @@ class Engine:
         if ad.price_mode == "enchere" or cost is None or quote.truncated or quote.high:
             return None
         analyzer_cfg = self.config["analyzer"]
-        best = net_margin(quote.ceiling * float(analyzer_cfg["resale_haircut"]), cost.total)
-        if best < min(float(analyzer_cfg["market_min_margin"]), target_profit(quote.median)):
-            return f"marge impossible selon la cote ({quote.median:.0f} € sur {quote.count} annonces)"
+        value = quote.value_of(ad)
+        best = net_margin(value * float(analyzer_cfg["resale_haircut"]), cost.total)
+        if best < min(float(analyzer_cfg["market_min_margin"]), target_profit(value)):
+            here = "" if abs(value - quote.median) < 1 else f", {value:.0f} € dans cette configuration"
+            return f"marge impossible selon la cote ({quote.median:.0f} € sur {quote.count} annonces{here})"
         return None
 
     async def budget_left(self) -> float | None:

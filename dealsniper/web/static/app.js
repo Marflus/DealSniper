@@ -808,9 +808,10 @@ function deepBlock(ad) {
 // Revente vérifiée, achat max et coût réel, tous « tout compris » donc comparables (onglet Analyse).
 function moneyTiles(ad, d, range) {
   const buy = buyText(ad), max = d.prix_achat_max;
+  const repair = d.cout_reparation > 0 ? `réparation (≈ ${euros(d.cout_reparation)}) déduite, ` : "";
   return `<div class="d-tiles three">
     <div class="d-tile"><span>Revente réelle</span><b>${range}</b>${d.revente_typique != null ? `<small>typique ${euros(d.revente_typique)}</small>` : ""}</div>
-    <div class="d-tile ${max != null && max <= 0 ? "neg" : ""}"><span>Achat max</span><b>${max != null ? euros(max) : "—"}</b><small>tout compris, pour +${d.marge_visee ?? 30} € net</small></div>
+    <div class="d-tile ${max != null && max <= 0 ? "neg" : ""}"><span>Achat max</span><b>${max != null ? euros(max) : "—"}</b><small>tout compris, ${repair}pour +${d.marge_visee ?? 30} € net</small></div>
     <div class="d-tile"><span>Coût réel</span><b>${buy.total}</b><small>${esc(buy.detail) || "prix affiché"}</small></div>
   </div>`;
 }
@@ -2496,7 +2497,8 @@ function linkReport(rec, open = true) {
     <div class="lr-body">
       ${verdictBlock(rec.rank, !(d.points_forts || []).length && !(d.points_faibles || []).length, scamCls === "low")}
       <div class="deep-head"><span class="conf ${CONF_LEVEL[d.confiance] || "mid"}">confiance ${esc(d.confiance)}</span>
-        <span class="conf ${scamCls}">${scamLabel}</span><span class="deep-meta">${d.cost_usd ? iaCost(d.cost_usd) : ""}</span></div>
+        <span class="conf ${scamCls}">${scamLabel}</span>
+        ${d.panne && d.panne !== "aucune" ? `<span class="conf mid">À réparer : ${esc(d.panne)}</span>` : ""}<span class="deep-meta">${d.cost_usd ? iaCost(d.cost_usd) : ""}</span></div>
       ${photos.length > 1 ? `<div class="lr-gallery">${photos.map((u) => `<img src="${esc(u)}" alt="" loading="lazy" referrerpolicy="no-referrer">`).join("")}</div>` : ""}
       <div class="deep-grid">
         <div class="deep-facts">

@@ -16,7 +16,10 @@ from typing import Any
 from .analyzer import DEFAULT_PRICING, _parse_json
 from .config import env
 from .costs import cost_of, max_buy, net_margin, offer_for, price_ratio, target_profit
+from .market import guess_repair, stated_flaw
 from .models import Ad
+from .parts import memory_prices, part_prices, repair_cost, stated_fault
+from .utils.text import normalize
 
 log = logging.getLogger(__name__)
 
@@ -31,7 +34,15 @@ pas celui de l'appareil.
 
 Donne une fourchette prudente (bas / typique / haut), une confiance (« faible » / « moyenne » / « élevée »)
 selon le nombre de prix réels trouvés, et 2 à 4 sources courtes au format « site : fourchette » (ex.
-« eBay vendus : 180-210 € »).
+« eBay vendus : 180-210 € »). Pour un lot, donne la revente du lot entier.
+
+Compare à configuration égale (processeur, mémoire, disque) : la mémoire et les SSD ont triplé en 2026, oublie leurs
+anciens prix. D'occasion : <PRIX_MEMOIRE>.
+
+Objet en panne ou incomplet : donne « panne » (6 mots max), « cout_reparation » (prix des PIÈCES à acheter pour le
+remettre en état, sans main-d'œuvre : l'acheteur répare lui-même ; cherche leur vrai prix) et « facilite_reparation »
+(1 = soudure ou panne inconnue ; 5 = démontage poussé, écran, clavier ; 8 = pièce standard et tournevis). S'il
+fonctionne et qu'il est complet : "aucune", 0 et 10.
 
 Donne aussi « ventes » : jusqu'à 12 ventes ou annonces RÉELLEMENT observées pendant ta recherche, chacune avec
 son mois (date) et son prix. N'invente aucun point : si tu n'as pas trouvé de prix daté, renvoie une liste vide.
@@ -51,9 +62,11 @@ N'invente rien que la photo ne montre pas.
 Termine TOUJOURS par un unique bloc JSON, sans rien après :
 {"revente_basse": n, "revente_typique": n, "revente_haute": n, "confiance": "faible|moyenne|élevée",
  "sources": ["...", "..."], "resume": "une phrase", "pieges": "pièges éventuels en 8 mots max",
+ "panne": "aucune", "cout_reparation": n, "facilite_reparation": n,
  "ventes": [{"date": "AAAA-MM", "prix": n, "source": "ebay|leboncoin|vinted|backmarket"}],
  "message_negociation": "...",
- "photo": {"etat": "bon|moyen|mauvais|inconnu", "constat": "...", "alertes": ["..."]}}"""
+ "photo": {"etat": "bon|moyen|mauvais|inconnu", "constat": "...", "alertes": ["..."]}}""".replace(
+    "<PRIX_MEMOIRE>", memory_prices())
 
 WEB_SEARCH_USD = 0.01  # recherche web : 10 $ pour 1 000 recherches, facturée en plus des tokens
 WEB_SEARCH_TOOL = {"type": "web_search_20260209", "name": "web_search", "max_uses": 5,
@@ -77,6 +90,15 @@ def _extra_costs(ad: Ad, config: dict[str, Any] | None) -> str | None:
     return f"Frais d'achat en plus du prix (port, frais du site) : environ {cost.total - ad.price:.0f} €"
 
 
+def _part_prices(ad: Ad) -> str | None:
+    """« Prix constatés des pièces : écran 50-120 € », pour les pièces que l'annonce ou la note rapide dit en panne."""
+    told, seen = stated_fault(f"{ad.title}. {ad.description[:400]}"), (ad.analysis or {}).get("panne_probable") or ""
+    known = part_prices(ad.title, f"{told}, {seen}")
+    if not known:
+        return None
+    return "Prix constatés des pièces : " + ", ".join(f"{part} {low}-{high} €" for part, (low, high) in known.items())
+
+
 def _describe(ad: Ad, config: dict[str, Any] | None = None) -> str:
     parts = [f"Titre : {ad.title}", f"Catégorie : {ad.category or '?'}"]
     if ad.price is not None:
@@ -84,8 +106,10 @@ def _describe(ad: Ad, config: dict[str, Any] | None = None) -> str:
     if extra := _extra_costs(ad, config):
         parts.append(extra)
     analysis = ad.analysis or {}
-    if analysis.get("panne_probable") and analysis["panne_probable"].lower() != "aucune":
+    if analysis.get("panne_probable") and analysis["panne_probable"].lower() != NO_FAULT:
         parts.append(f"Panne : {analysis['panne_probable']}")
+    if known := _part_prices(ad):
+        parts.append(known)
     if ad.market:
         if ad.market.get("high"):
             parts.append(f"Annonces semblables (indicatif) : {ad.market['low']:.0f}-{ad.market['high']:.0f} €")
@@ -165,11 +189,12 @@ def clip(text: str, limit: int) -> str:
     return text[:limit].rsplit(" ", 1)[0].rstrip(" ,;:-–") + "…"
 
 
-def build_negotiation_message(ad: Ad, offer: float | None = None) -> str:
-    """Message de négociation poli, prêt à copier-coller. `offer` : prix de l'article à proposer (hors port, frais)."""
+def build_negotiation_message(ad: Ad, offer: float | None = None, fault: str | None = None) -> str:
+    """Message de négociation poli, prêt à copier-coller. `offer` : prix de l'article à proposer (hors port, frais) ;
+    `fault` : panne vue par l'analyse approfondie (sinon, celle de la note rapide)."""
     title = clip(ad.title, 80)
-    panne = str((ad.analysis or {}).get("panne_probable") or "").strip()
-    has_issue = bool(panne and panne.lower() != "aucune")
+    panne = str(fault or (ad.analysis or {}).get("panne_probable") or "").strip()
+    has_issue = panne.lower() not in ("", NO_FAULT, UNKNOWN_FAULT)
     asked = ad.price
 
     if offer is not None and offer > 0 and (asked is None or asked > offer):
@@ -205,6 +230,43 @@ def _overbids(message: str, asked: float | None, offer: float | None) -> bool:
     return (asked is not None and proposed > asked) or (offer is not None and 0 < 1.05 * offer < proposed)
 
 
+NO_FAULT, UNKNOWN_FAULT = "aucune", "panne inconnue"
+_NOTHING = re.compile(r"(?:aucune?|rien)\b|(?:neant|non|ras|ok|-*|fonctionnel(?:le)?|fonctionne(?: bien| \w+ment)?)$")
+
+
+def _repair(raw: dict[str, Any], ad: Ad, typical: float | None) -> dict[str, Any]:
+    """Panne, coût des pièces et facilité de réparation d'une analyse approfondie : ce qu'elle dit ; sinon (analyse
+    ancienne, réponse incomplète, panne annoncée mais oubliée) la note rapide ; sinon les mots de l'annonce. Le coût est
+    ramené dans les vrais prix. Sans cela, un iPhone à l'écran cassé collé dans l'onglet Analyse avait le même achat max
+    qu'un iPhone intact."""
+    quick = ad.analysis or {}
+    fault, cost = str(raw.get("panne") or "").strip()[:80], _clamp(raw.get("cout_reparation"))
+    ease = _clamp(raw.get("facilite_reparation"))
+    works, flawed = bool(_NOTHING.match(normalize(fault))), stated_flaw(ad.title, ad.description) is not None
+    if not fault or (works and flawed):
+        works = quick.get("type_affaire") != "reparation" if quick else not flawed
+        if quick:
+            fault, cost = str(quick.get("panne_probable") or ""), float(quick.get("cout_piece_estime") or 0)
+            ease = _clamp(quick.get("facilite_reparation"))
+        else:
+            guess, fault = guess_repair(ad.title, ad.description, typical or 0)
+            cost, ease = guess, None
+    if works:
+        return {"panne": NO_FAULT, "cout_reparation": 0, "facilite_reparation": 10}
+    return {"panne": fault or UNKNOWN_FAULT, "cout_reparation": round(repair_cost(cost or 0.0, ad.title, fault)),
+            "facilite_reparation": None if ease is None else min(10, max(1, round(ease)))}
+
+
+def as_analysis(deep: dict[str, Any]) -> dict[str, Any]:
+    """Panne et réparation d'une analyse approfondie, sous les noms de la note rapide (carte, classement)."""
+    if not deep.get("panne"):
+        return {}
+    ease = deep.get("facilite_reparation")
+    return {"type_affaire": "revente_directe" if deep["panne"] == NO_FAULT else "reparation",
+            "panne_probable": deep["panne"], "cout_piece_estime": deep.get("cout_reparation") or 0,
+            **({} if ease is None else {"facilite_reparation": ease})}
+
+
 def sanitize(raw: dict[str, Any], ad: Ad, config: dict[str, Any] | None = None) -> dict[str, Any]:
     """Normalise la réponse et calcule un prix d'achat maximum conseillé (en Python)."""
     low = _clamp(raw.get("revente_basse"))
@@ -213,14 +275,15 @@ def sanitize(raw: dict[str, Any], ad: Ad, config: dict[str, Any] | None = None) 
     confiance = str(raw.get("confiance", "")).strip().lower()
     if confiance not in ("faible", "moyenne", "élevée"):
         confiance = "moyenne"
-    piece = float((ad.analysis or {}).get("cout_piece_estime") or 0)
+    repair = _repair(raw, ad, typical)
     sources = [str(s)[:80] for s in (raw.get("sources") or []) if str(s).strip()][:4]
-    limit = max_buy(typical, piece)
+    limit = max_buy(typical, repair["cout_reparation"])
     offer = offer_for(limit, ad.shipping, ad.source, config)
     message = str(raw.get("message_negociation") or "").strip()[:500]
     if not message or _overbids(message, ad.price, offer):  # l'IA calcule mal, ou n'a rien écrit
-        message = build_negotiation_message(ad, offer)
+        message = build_negotiation_message(ad, offer, repair["panne"])
     return {
+        **repair,
         "revente_basse": low, "revente_typique": typical, "revente_haute": high,
         "confiance": confiance, "sources": sources, "ventes": _sales(raw.get("ventes")),
         "resume": str(raw.get("resume", ""))[:300], "pieges": str(raw.get("pieges", ""))[:120],
@@ -237,13 +300,14 @@ def apply_to_card(analysis: dict[str, Any] | None, deep: dict[str, Any] | None, 
     """La carte reprend l'analyse approfondie (prix réels vérifiés, photo examinée) : revente typique,
     marge recalculée (revente − coût réel − pièce − 10 % de frais) et note alignée sur le verdict (à acheter :
     7 au moins, sauf confiance faible ; à négocier : 6 au plus ; à laisser passer : 3 au plus).
-    La note rapide est gardée à côté. `price` : coût réel de l'achat (costs.cost_of)."""
+    La note rapide est gardée à côté, la réparation suit l'analyse. `price` : coût réel de l'achat (costs.cost_of)."""
     deep = deep or {}
     typical = deep.get("revente_typique") or deep.get("revente_basse")
     if not analysis or not typical:
         return analysis
     if analysis.get("source_revente") == "analyse approfondie":
         analysis = {**analysis, "score_rentabilite": analysis.get("score_rapide", analysis["score_rentabilite"])}
+    analysis = {**analysis, **as_analysis(deep)}
     piece = float(analysis.get("cout_piece_estime") or 0)
     limit = max_buy(typical, piece)
     quick = int(analysis.get("score_rentabilite") or 0)
@@ -263,18 +327,18 @@ def apply_to_card(analysis: dict[str, Any] | None, deep: dict[str, Any] | None, 
             "source_revente": "analyse approfondie"}
 
 
-def refresh(deep: dict[str, Any], piece: float = 0.0, ad: dict[str, Any] | None = None,
-            config: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Recalcule le prix d'achat max d'une analyse déjà enregistrée (formule à jour)."""
+def refresh(deep: dict[str, Any], item: dict[str, Any], config: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Analyse déjà enregistrée, remise aux règles du jour : réparation, prix d'achat max, offre, message.
+    `item` : l'annonce, avec sa note rapide si elle en a une."""
     if not deep:
         return deep
-    typical = deep.get("revente_typique") or deep.get("revente_basse")
-    limit = max_buy(typical, piece)
-    out = {**deep, "prix_achat_max": limit, "marge_visee": target_profit(typical)}
-    if ad:
-        offer = out["offre_max"] = offer_for(limit, ad.get("shipping"), str(ad.get("source") or ""), config)
-        if _overbids(str(deep.get("message_negociation") or ""), ad.get("price"), offer):  # le prix a baissé depuis
-            out["message_negociation"] = build_negotiation_message(Ad.from_dict(ad), offer)
+    ad, typical = Ad.from_dict(item), deep.get("revente_typique") or deep.get("revente_basse")
+    repair = _repair(deep, ad, typical)
+    limit = max_buy(typical, repair["cout_reparation"])
+    offer = offer_for(limit, ad.shipping, ad.source, config)
+    out = {**deep, **repair, "prix_achat_max": limit, "offre_max": offer, "marge_visee": target_profit(typical)}
+    if _overbids(str(deep.get("message_negociation") or ""), ad.price, offer):  # le prix a baissé depuis
+        out["message_negociation"] = build_negotiation_message(ad, offer, repair["panne"])
     return out
 
 
@@ -491,6 +555,8 @@ def _describe_full(ad: Ad, config: dict[str, Any] | None = None) -> str:
         parts.append(extra)
     if not ad.available:
         parts.append("Le site l'indique vendue / indisponible.")
+    if known := _part_prices(ad):
+        parts.append(known)
     if ad.description:
         parts.append(f"Description du vendeur : {ad.description[:3000]}")
     return "\n".join(parts)

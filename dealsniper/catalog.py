@@ -346,7 +346,7 @@ RULES: list[Rule] = [
 ]
 
 
-def _flat(title: str) -> str:
+def flat(title: str) -> str:
     """Titre normalisé, ponctuation retirée : « Play:1 » → « play 1 », « 840-G5 » → « 840 g5 »."""
     return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9+.]+|\.(?!\d)", " ", normalize(title))).strip()
 
@@ -354,7 +354,7 @@ def _flat(title: str) -> str:
 @lru_cache(maxsize=16384)  # le même titre est demandé par le filtre, la cote, le repère et le classement
 def known_model(title: str) -> str | None:
     """Clé du premier modèle connu cité dans le titre, sinon None."""
-    text = _flat(title)
+    text = flat(title)
     best: tuple[int, int, str] | None = None
     for order, (pattern, key) in enumerate(RULES):
         for m in pattern.finditer(text):
@@ -386,52 +386,12 @@ _LOT_RE = re.compile(r"\blot (?:de |d')?(\d{1,2})\b(?! ?(?:go|gb|to|cm|mm|pouces
                      r"\bx ?(\d{1,2})$")
 
 
+@lru_cache(maxsize=16384)
 def quantity(title: str) -> int | None:
     """Nombre d'appareils vendus ensemble : 3 pour « Lot de 3 ThinkPad T480 », 1 par défaut ; None pour un lot
     dont le nombre n'est pas dit (sa cote ne peut pas être calculée)."""
-    text = re.split(r" \+ | avec | et ", _flat(title))[0]  # « PS5 + lot de 5 jeux » : une seule console
+    text = re.split(r" \+ | avec | et ", flat(title))[0]  # « PS5 + lot de 5 jeux » : une seule console
     m = _LOT_RE.search(text)
     if m:
         return max(1, int(next(g for g in m.groups() if g)))
     return None if re.search(r"^lot\b|\blot (?:de |d'|pc|ordinateurs?)", text) else 1
-
-
-# Ce qui fait valoir un appareil plus que la médiane de son modèle (part du prix).
-_COMPUTER_KEY = re.compile(r"^(?:thinkpad|thinkcentre|thinkstation|latitude|precision|optiplex|elitebook|elitedesk|"
-                           r"probook|prodesk|zbook|macbook|imac|mac |surface|dell|hp |xps|lenovo|asus|acer|msi)")
-_PHONE_KEY = re.compile(r"^(?:iphone|ipad|galaxy|google pixel|redmi|oneplus)")
-_STORAGE = r"(?! ?(?:ssd|emmc|hdd|nvme|m\.?2|de (?:stockage|ssd|disque)|stockage|flash))"  # « 64 Go SSD » : pas la RAM
-_BIG_RAM = re.compile(rf"\b(?:32|64) ?(?:go|gb)\b{_STORAGE}")
-_BIG_DISK = re.compile(r"(?<!hdd )(?<!disque dur )(?<!disque )\b[12] ?(?:to|tb)\b"
-                       r"(?! ?(?:hdd|de disque dur|disque dur))")
-_APPLE_KEY = re.compile(r"^(?:macbook|mac mini|imac)\b.* m[1-3]$")  # version de base : 8 Go / 256 Go
-_APPLE_RAM = re.compile(rf"\b(?:16|24) ?(?:go|gb)\b{_STORAGE}|\b(?:16|24) (?:256|512|1 ?(?:to|tb))\b")  # « 16/512 »
-_APPLE_DISK = re.compile(r"\b512\b|\b[12] ?(?:to|tb)\b")
-_AS_NEW = re.compile(r"\b(?:neuf (?:sous blister|scelle|jamais)|sous blister|scellee?|jamais (?:servi|utilise|ouvert)|"
-                     r"(?<!plus )(?<!pas )sous garantie|garantie? (?:jusqu|encore|\d+ (?:ans?|mois)))")
-MAX_BONUS = 0.30
-
-
-@lru_cache(maxsize=8192)  # recalculé à chaque affichage de la liste
-def spec_bonus(text: str, key: str) -> float:
-    """Part à ajouter à la cote du modèle pour une configuration haut de gamme ou un appareil neuf (0 à 0,30) :
-    un T480 i7 32 Go 1 To se revend plus cher que le T480 médian."""
-    flat = _flat(text)
-    bonus = 0.0
-    if _APPLE_KEY.match(key):
-        bonus += 0.15 * bool(_APPLE_RAM.search(flat)) + 0.10 * bool(_APPLE_DISK.search(flat))
-    elif _COMPUTER_KEY.match(key):
-        if re.search(r"\b(?:i[79]|core i[79]|ryzen [79]|r[79] pro|ultra [79])\b", flat):
-            bonus += 0.10
-        if _BIG_RAM.search(flat) and not key.startswith("surface go"):
-            bonus += 0.15
-        if _BIG_DISK.search(flat):
-            bonus += 0.10
-    elif _PHONE_KEY.match(key):
-        if re.search(r"\b(?:512 ?(?:go|gb)|1 ?(?:to|tb))\b", flat):
-            bonus += 0.15
-        elif re.search(r"\b256 ?(?:go|gb)\b", flat):
-            bonus += 0.08
-    if _AS_NEW.search(flat):
-        bonus += 0.15
-    return round(min(MAX_BONUS, bonus), 2)

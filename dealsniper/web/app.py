@@ -376,8 +376,7 @@ def _realistic(items: list[dict]) -> dict[str, Any] | None:
                     clean.pop(note)
             analysis = clean
         if item.get("market_deep"):  # analyse approfondie : formule actuelle, et la carte reprend son verdict
-            piece = float((analysis or {}).get("cout_piece_estime") or 0)
-            item["market_deep"] = refresh(item["market_deep"], piece, item, config)
+            item["market_deep"] = refresh(item["market_deep"], {**item, "analysis": analysis}, config)
             analysis = apply_to_card(analysis, item["market_deep"], total, mode == "enchere")
         if analysis:
             item["analysis"] = analysis
@@ -497,16 +496,16 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
 
     def with_verdict(record: dict[str, Any]) -> dict[str, Any]:
         """Analyse d'un lien : coût réel et verdict au même barème que les annonces suivies."""
-        from ..deep import refresh
+        from ..deep import as_analysis, refresh
 
         try:
             config = current_config()
         except Exception:  # config.yaml illisible : barème par défaut
             config = None
         ad = record.get("ad") or {}
-        cost, result = cost_of(ad, config), refresh(record.get("result") or {}, ad=ad, config=config)
+        cost, result = cost_of(ad, config), refresh(record.get("result") or {}, ad, config)
         return {**record, "ad": {**ad, "cost": cost.as_dict() if cost else None}, "result": result,
-                "rank": rank_item({**ad, "market_deep": result}, config)}
+                "rank": rank_item({**ad, "market_deep": result, "analysis": as_analysis(result)}, config)}
 
     def price_key(ad: dict[str, Any]) -> str | None:
         """Clé sous laquelle les prix comparables à cette annonce sont enregistrés ; None pour un lot."""

@@ -28,7 +28,46 @@ def test_max_buy_uses_typical_resale():
     assert max_buy(200) == 120 and max_buy(200, piece=25) == 95 and max_buy(None) is None
     assert max_buy(25) == 12  # petit objet : achat max positif (−16 € avec l'ancien +30 € fixe)
     old = {"revente_basse": 60, "revente_typique": 80, "prix_achat_max": -21}
-    assert refresh(old, piece=10)["prix_achat_max"] == 38  # 80 × 0,9 − 10 − 24 (30 % de 80)
+    broken = {"title": "Casque Bose QC35", "url": "https://x/1", "source": "leboncoin", "price": 20,
+              "analysis": {"type_affaire": "reparation", "panne_probable": "coussinets usés", "cout_piece_estime": 10}}
+    assert refresh(old, broken)["prix_achat_max"] == 38  # 80 × 0,9 − 10 − 24 (30 % de 80)
+
+
+def test_repair_is_deducted_even_without_a_quick_rating():
+    """Lien collé : l'annonce n'a pas de note rapide, et la réparation n'était déduite nulle part."""
+    from dealsniper.deep import LINK_PROMPT, SYSTEM_PROMPT, as_analysis, sanitize
+    from dealsniper.ranking import rank_item
+
+    def read(title, answer, quick=None, description=""):
+        ad = Ad(title=title, url="https://x/1", source="leboncoin", price=80, description=description, analysis=quick)
+        return sanitize({"revente_typique": 200, **answer}, ad)
+
+    screen = read("iPhone 13 écran cassé", {"panne": "écran cassé", "cout_reparation": 70, "facilite_reparation": 5})
+    assert (screen["panne"], screen["cout_reparation"], screen["prix_achat_max"]) == ("écran cassé", 70, 50)
+    assert read("iPhone 13", {"panne": "Aucune", "cout_reparation": 0})["prix_achat_max"] == 120
+    # Prix d'Apple (290 €) ou d'avant la hausse (8 €) : ramené dans les vrais prix, comme pour la note rapide
+    assert read("iPhone 13", {"panne": "écran cassé", "cout_reparation": 290})["cout_reparation"] == 100
+    assert read("ThinkPad T480", {"panne": "RAM manquante", "cout_reparation": 8})["cout_reparation"] == 35
+    # Réponse incomplète, ou panne annoncée mais oubliée : la note rapide, sinon les mots de l'annonce
+    quick = {"type_affaire": "reparation", "panne_probable": "batterie", "cout_piece_estime": 25,
+             "facilite_reparation": 8}
+    for answer in ({}, {"panne": "aucune"}):
+        assert read("iPhone 13 batterie HS", answer, quick)["cout_reparation"] == 25
+        found = read("iPhone 13 écran cassé", answer)
+        assert (found["panne"], found["cout_reparation"], found["facilite_reparation"]) == ("écran", 31, None)
+    assert read("iPhone 13 HS", {})["panne"] == "panne inconnue"
+    assert read("iPhone 13", {}, description="Aucun problème, batterie 90 %")["panne"] == "aucune"
+
+    def verdict(deep, title):
+        ad = {"title": title, "url": "https://x/1", "source": "leboncoin", "price": 80, "shipping": 0}
+        return rank_item({**ad, "market_deep": deep, "analysis": as_analysis(deep)})
+
+    broken, intact = verdict(screen, "iPhone 13 écran cassé"), verdict(read("iPhone 13", {}), "iPhone 13")
+    assert (broken["verdict"], broken["limit"], intact["verdict"]) == ("passer", 50, "acheter")
+    assert broken["expected"] < intact["expected"]
+    for prompt in (SYSTEM_PROMPT, LINK_PROMPT):
+        assert '"cout_reparation": n' in prompt and "8 Go 35 €" in prompt and "<PRIX" not in prompt
+    assert '"modele_exact": "..."' in LINK_PROMPT
 
 
 def test_message_never_offers_more_than_the_price_or_your_maximum():
@@ -45,8 +84,8 @@ def test_message_never_offers_more_than_the_price_or_your_maximum():
     assert message(130, kept) == kept
     deep = {"revente_typique": 160, "message_negociation": kept}
     ad = {"title": "ThinkCentre M920q", "url": "https://www.ebay.fr/itm/1", "source": "ebay", "shipping": 0}
-    assert refresh(deep, ad={**ad, "price": 130})["message_negociation"] == kept
-    assert "€" not in refresh(deep, ad={**ad, "price": 80})["message_negociation"]  # prix baissé sous la proposition
+    assert refresh(deep, {**ad, "price": 130})["message_negociation"] == kept
+    assert "€" not in refresh(deep, {**ad, "price": 80})["message_negociation"]  # prix baissé sous la proposition
 
 
 def test_empty_or_refused_analysis_is_not_saved_but_charged(client, monkeypatch):

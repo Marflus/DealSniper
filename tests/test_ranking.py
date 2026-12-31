@@ -80,7 +80,7 @@ def test_offer_gives_the_price_to_propose_to_the_seller():
 
 @pytest.mark.parametrize("change, reason", [
     ({"analysis": {"type_affaire": "reparation", "panne_probable": "inconnue"}}, "panne inconnue"),
-    ({"analysis": {"type_affaire": "reparation", "panne_probable": "écran", "facilite_reparation": 3}},
+    ({"analysis": {"type_affaire": "reparation", "panne_probable": "port de charge", "facilite_reparation": 3}},
      "réparation difficile"),
     ({"score": 4}, "l'IA y voit un risque"),
     ({"price": 20}, "prix anormalement bas"),
