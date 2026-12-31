@@ -1,6 +1,7 @@
 import asyncio
 import os
 import shutil
+import socket
 import sys
 from pathlib import Path
 
@@ -22,6 +23,22 @@ def no_browser(exc: Exception) -> None:
     if os.getenv("CI"):
         raise exc
     pytest.skip(f"navigateur indisponible : {str(exc).splitlines()[0]}")
+
+
+@pytest.fixture(autouse=True)
+def no_internet(monkeypatch):
+    """Aucun test ne contacte un vrai site (ni eBay, ni la carte des communes, ni Telegram)."""
+    lookup = socket.getaddrinfo
+
+    def local_only(host, *args, **kwargs):
+        if host not in (None, "127.0.0.1", "::1", "localhost"):
+            raise socket.gaierror(f"pas d'Internet pendant les tests ({host})")
+        return lookup(host, *args, **kwargs)
+
+    monkeypatch.setattr(socket, "getaddrinfo", local_only)
+    for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
+        monkeypatch.delenv(name, raising=False)
+        monkeypatch.delenv(name.lower(), raising=False)
 
 
 @pytest.fixture(autouse=True)

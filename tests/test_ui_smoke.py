@@ -23,9 +23,12 @@ def server(client):
     app_server.shutdown()
 
 
+OFFLINE = ["--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1"]  # icônes, photos…
+
+
 def _browser(p):
     try:
-        return p.chromium.launch(executable_path=os.getenv("PLAYWRIGHT_CHROMIUM_EXECUTABLE") or None)
+        return p.chromium.launch(executable_path=os.getenv("PLAYWRIGHT_CHROMIUM_EXECUTABLE") or None, args=OFFLINE)
     except Exception as exc:
         return no_browser(exc)
 
@@ -373,7 +376,15 @@ def test_phone_layout_and_swipe(server):
         expect(page.locator("#setup")).to_contain_text("relancez start_ui.bat")
 
         def overflow():
-            return page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
+            """Ce qui dépasse à droite de l'écran (les barres d'onglets, elles, défilent)."""
+            return page.evaluate("""() => {
+                const root = document.documentElement, width = root.clientWidth;
+                if (root.scrollWidth <= width) return null;
+                const right = (el) => Math.round(el.getBoundingClientRect().right);
+                return [root.scrollWidth - width, ...[...document.querySelectorAll("body *")]
+                    .filter((el) => right(el) > width && !el.closest(".tabs, .set-nav, .cat-nav"))
+                    .map((el) => `${el.tagName}#${el.id}.${el.className} ${right(el)}`)]
+            }""")
 
         too_wide = {}
         page.click("#toggle-filters")
