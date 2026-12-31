@@ -11,7 +11,7 @@ import pytest
 from conftest import no_browser
 from werkzeug.serving import make_server
 
-from dealsniper import progress
+from dealsniper import awake, progress, startup
 from dealsniper.config import data_dir, load_config
 from dealsniper.db import Database
 from dealsniper.web.app import create_app
@@ -608,6 +608,8 @@ def test_installation_status_and_automatic_pass(server):
     with sync_api.sync_playwright() as p, pytest.MonkeyPatch.context() as patch:
         for key in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "EBAY_CLIENT_ID", "EBAY_CLIENT_SECRET"):
             patch.setenv(key, "test")
+        for module in (awake, startup):
+            patch.setattr(module, "SUPPORTED", True)  # réglages propres à Windows, visibles aussi pendant ce test
         browser = _browser(p)
         page = browser.new_page()
         page.on("pageerror", lambda exc: errors.append(str(exc)))
@@ -624,12 +626,23 @@ def test_installation_status_and_automatic_pass(server):
         page.wait_for_function("settings !== null")  # réglages chargés
         assert page.input_value("#s-auto") == ""  # jamais, tant qu'on ne l'a pas demandé
         page.select_option("#s-auto", "120")
+        assert page.is_checked("#s-awake") and not page.is_checked("#s-startup")
+        page.locator(".setting", has_text="Garder le PC éveillé").locator(".switch").click()
+        page.locator(".setting", has_text="Lancer avec Windows").locator(".switch").click()
         sync_api.expect(page.locator("#save-status")).to_contain_text("non enregistrées")
         page.keyboard.press("Control+s")
         page.wait_for_function("document.querySelector('#save-status').innerText.includes('Tout est enregistré')")
-        assert load_config(config_file())["schedule"]["every_minutes"] == 120
+        assert load_config(config_file())["schedule"] == {"every_minutes": 120, "keep_awake": False}
+        assert startup.enabled()
         page.reload()
         page.wait_for_function("document.querySelector('#s-auto').value === '120'")
+        assert not page.is_checked("#s-awake") and page.is_checked("#s-startup")
+        for module in (awake, startup):
+            patch.setattr(module, "SUPPORTED", False)
+        page.reload()
+        page.wait_for_function("document.querySelector('#s-auto').value === '120'")
+        for title in ("Garder le PC éveillé", "Lancer avec Windows"):
+            sync_api.expect(page.locator(".setting", has_text=title)).to_be_hidden()
         browser.close()
     assert errors == []
 

@@ -120,6 +120,10 @@ Un seul passage tourne à la fois, même entre programmes : si une surveillance 
 **Passage automatique** (Réglages → Fonctionnement) : toutes vos recherches repartent seules, de chaque heure à toutes les
 12 h, tant que Deal Sniper reste ouvert. « Jamais » par défaut ; plus c'est fréquent, plus un site risque de vous bloquer.
 
+**PC laissé allumé** (Windows) : tant qu'une boucle ou un passage automatique est prévu, Deal Sniper empêche la mise en
+veille ; l'écran peut s'éteindre. Sur batterie, le PC se met en veille comme d'habitude. Pour que les boucles reprennent
+après un redémarrage (mise à jour de Windows…), activez **Lancer avec Windows**. Les deux se règlent au même endroit.
+
 **Un message n'arrive pas, un site ne donne rien ?** Le bandeau « À régler » le signale et Réglages → Installation en donne
 la raison. Un message qui n'a pas pu partir (Internet coupé) est gardé 24 h et renvoyé dès que possible. Pour un site,
 **Voir la page reçue** montre ce qu'il affichait à la place des annonces : vérification, page de connexion…
@@ -268,7 +272,7 @@ Tout se règle depuis l'interface ; `config.yaml` reste lisible et commenté si 
 | `fees` | frais ajoutés au prix par chaque site à l'achat (`percent`, `fixed`) et port habituel s'il n'est pas affiché (`shipping`) : Vinted 5 % + 0,70 € + ≈ 5 € de port ; leboncoin livré, estimation. Ils comptent dans le coût réel et la marge |
 | `notifier` | seuil de notification, seuil du message immédiat (`instant_min_score`), récap « à vérifier », rappel de fin d'enchère (`auction_reminder_minutes`) |
 | `network` | délai entre deux requêtes vers un même site, pause après un refus |
-| `schedule` | passage automatique tant que l'interface est ouverte (`every_minutes`, 60 au plus souvent ; `null` = jamais) |
+| `schedule` | passage automatique tant que l'interface est ouverte (`every_minutes`, 60 au plus souvent ; `null` = jamais), PC gardé éveillé (`keep_awake`) |
 
 ## 7. Fonctionnement et coûts
 
@@ -347,6 +351,7 @@ DealSniper/
 │   ├── notifier.py             Telegram / Discord
 │   ├── db.py                   SQLite : annonces vues, coûts, pauses, messages en attente
 │   ├── backup.py               sauvegarde du jour, téléchargement et restauration
+│   ├── awake.py, startup.py    PC gardé éveillé pour les boucles, lancement avec Windows
 │   ├── http.py                 client HTTP poli (délais par site, robots.txt, 429, 403)
 │   ├── config.py, models.py    configuration, modèle d'annonce
 │   ├── sites/                  un fichier par site (base.py = interface, _template.py = modèle)

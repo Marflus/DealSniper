@@ -321,3 +321,4 @@ storage:
 schedule:
   every_minutes: null   # null = jamais ; 120 = toutes les 2 h (60 au plus souvent). Plus c'est fréquent, plus un site
                         # risque de vous bloquer. Se règle aussi dans l'interface : Réglages → Fonctionnement
+  keep_awake: true      # Windows : le PC ne se met pas en veille tant qu'une boucle ou un passage est prévu

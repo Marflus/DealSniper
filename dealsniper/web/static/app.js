@@ -1679,6 +1679,9 @@ async function loadSettings() {
   showSettings();
 }
 
+// Réglages propres à Windows : ailleurs le serveur renvoie null, et leur ligne reste cachée.
+const WINDOWS_ONLY = [["keep_awake", "#s-awake"], ["with_windows", "#s-startup"]];
+
 function showSettings() {
   renderSites();
   renderCategories();
@@ -1732,6 +1735,11 @@ function showSettings() {
     $("#s-auto").add(new Option(`Toutes les ${every} min`, every));
   }
   $("#s-auto").value = every;
+  for (const [key, id] of WINDOWS_ONLY) {
+    const value = (settings.schedule || {})[key] ?? null;
+    $(id).checked = !!value;
+    $(id).closest(".setting").hidden = value === null;
+  }
   syncRanges();
   savedSnapshot = JSON.stringify(collectSettings());
   markDirty();
@@ -1852,7 +1860,8 @@ function loopStatus(card) {
   }
   if (!on) { el.textContent = ""; bar.style.width = "0"; return; }
   if (!info || info.every !== every) {
-    el.textContent = "Enregistrez pour l'activer. Elle tournera tant que Deal Sniper reste ouvert.";
+    el.textContent = "Enregistrez pour l'activer. Elle tournera tant que Deal Sniper reste ouvert"
+      + (settings?.schedule?.keep_awake ? ", et le PC ne se mettra pas en veille." : ".");
     bar.style.width = "0";
     return;
   }
@@ -1866,8 +1875,8 @@ function loopStatus(card) {
   }
   const next = Math.max(0, info.next_s - elapsed), since = info.last_s + elapsed;
   bar.style.width = `${Math.min(100, (since / (every * 60)) * 100).toFixed(2)}%`;
-  el.textContent = next < 1 ? `Dernier scan il y a ${fmtWait(since)} · prochain imminent.`
-    : `Dernier scan il y a ${fmtWait(since)} · prochain dans ${fmtWait(next)}.`;
+  el.textContent = `Dernier scan il y a ${fmtWait(since)} · prochain ${next < 1 ? "imminent" : `dans ${fmtWait(next)}`}.`
+    + (loopInfo.awake === "batterie" ? " PC sur batterie : branchez-le, sinon sa mise en veille arrêtera la boucle." : "");
 }
 function loopTabBadge() {
   const tab = $('.tab[data-tab="saved"]');
@@ -1989,7 +1998,8 @@ function collectSettings() {
                 batch_size: $("#a-batch").value, max_description_chars: $("#a-desc").value },
     storage: { seen_retention_days: $("#s-retention").value },
     network: { access_denied_pause_hours: $("#s-pause").value },
-    schedule: { every_minutes: $("#s-auto").value },
+    schedule: { every_minutes: $("#s-auto").value, ...Object.fromEntries(WINDOWS_ONLY.map(([key, id]) =>
+      [key, $(id).closest(".setting").hidden ? null : $(id).checked])) },
   };
 }
 

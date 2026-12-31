@@ -91,7 +91,8 @@ DEFAULTS: dict[str, Any] = {
                  "deal_types": ["reparation", "revente_directe"], "auction_reminder_minutes": 10,
                  "min_margin": None, "min_ease": None, "min_sale": None},
     "storage": {"seen_retention_days": 90},
-    "schedule": {"every_minutes": None},  # passage automatique tant que l'interface est ouverte (None = jamais)
+    # Passage automatique tant que l'interface est ouverte (None = jamais) ; Windows gardé éveillé pour lui (awake.py)
+    "schedule": {"every_minutes": None, "keep_awake": True},
 }
 
 

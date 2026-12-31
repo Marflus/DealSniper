@@ -48,6 +48,7 @@ def isolated_env(tmp_path, monkeypatch):
     monkeypatch.setenv("DEALSNIPER_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("DEALSNIPER_CONFIG", str(TEST_CONFIG))
     monkeypatch.setenv("DEALSNIPER_ENV", str(tmp_path / ".env"))  # jamais le vrai fichier de clés
+    monkeypatch.setenv("APPDATA", str(tmp_path / "AppData"))      # ni le vrai dossier « Démarrage » de Windows
     for key in SECRET_KEYS:
         monkeypatch.setenv(key, "")  # valeur d'avant retenue : une clé écrite par un test disparaît avec lui
         monkeypatch.delenv(key)

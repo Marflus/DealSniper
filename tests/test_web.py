@@ -543,7 +543,7 @@ def test_automatic_pass_is_off_until_asked(client, tmp_path, monkeypatch):
     c, path = client
     before = path.read_text(encoding="utf-8")
     settings = c.get("/api/settings").get_json()
-    assert settings["schedule"] == {"every_minutes": None}
+    assert settings["schedule"]["every_minutes"] is None
     assert c.put("/api/settings", json=settings).get_json()["ok"]
     assert "schedule" not in before and "schedule" not in path.read_text(encoding="utf-8")  # rien d'ajouté pour rien
     _, tick, seen = _loop_app(tmp_path, monkeypatch, [])
@@ -589,6 +589,25 @@ def test_most_overdue_goes_first(client, tmp_path, monkeypatch):
             _wait(seen, len(turns))
             _wait_idle(app)
     assert turns.count("Mini-PC") >= 5 and turns.count("passage complet") >= 3
+
+
+def test_pc_stays_awake_only_while_something_is_planned(client, tmp_path, monkeypatch):
+    from dealsniper.config import config_file, load_config
+    from dealsniper.web.app import write_settings
+
+    rows = [{"name": "Mini-PC", "queries": ["m920q"], "loop": True, "every": 30}]
+    app, _, _ = _loop_app(tmp_path, monkeypatch, [])
+    needed = app.extensions["must_stay_awake"]
+    assert not needed()              # rien de prévu : veille habituelle
+    _automatic(120)
+    assert needed()
+    _automatic(None, rows)
+    assert needed()                  # une recherche en boucle suffit
+    write_settings({"schedule": {"every_minutes": 120, "keep_awake": False}})
+    assert not needed()              # refusé dans les réglages
+    assert load_config(config_file())["schedule"] == {"every_minutes": 120, "keep_awake": False}
+    write_settings({"schedule": {"every_minutes": 120, "keep_awake": None}})  # enregistré depuis un autre système
+    assert not needed()
 
 
 def test_next_automatic_pass_is_announced(client, monkeypatch):

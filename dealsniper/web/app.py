@@ -27,7 +27,7 @@ from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 from ruamel.yaml.scalarstring import DoubleQuotedScalarString
 
-from .. import backup, progress, purchases
+from .. import awake, backup, progress, purchases, startup
 from ..catalog import known_model, quantity
 from ..config import DEFAULT_SAVED_SEARCHES, DESIRABLE_BRANDS, config_file, data_dir, env, load_config, write_text
 from ..costs import cost_of, offer_for
@@ -155,7 +155,8 @@ def read_settings() -> dict[str, Any]:
                                "batch_size", "max_description_chars")},
         "storage": _plain(doc.get("storage") or {}),
         "network": _plain(doc.get("network") or {}),
-        "schedule": {"every_minutes": pass_every(doc)},
+        "schedule": {"every_minutes": pass_every(doc),  # les deux suivants : None ailleurs que sous Windows
+                     "keep_awake": awake.allowed(doc) if awake.SUPPORTED else None, "with_windows": startup.enabled()},
     }
 
 
@@ -332,8 +333,11 @@ def write_settings(new: dict[str, Any]) -> None:
                  nullable=("max_ads_per_run",))
     _set_numbers(doc, "storage", new.get("storage") or {}, ("seen_retention_days",))
     _set_numbers(doc, "network", new.get("network") or {}, ("access_denied_pause_hours",))
-    if "schedule" in new and (pass_every(new) or "schedule" in doc):  # pas de section ajoutée pour rien
-        doc.setdefault("schedule", CommentedMap())["every_minutes"] = pass_every(new)
+    if "schedule" in new and (pass_every(new) or not awake.allowed(new) or "schedule" in doc):  # rien ajouté pour rien
+        section = doc.setdefault("schedule", CommentedMap())
+        section["every_minutes"] = pass_every(new)
+        if (new["schedule"] or {}).get("keep_awake") is not None:
+            section["keep_awake"] = awake.allowed(new)
 
     buffer = io.StringIO()
     yaml.dump(doc, buffer)
@@ -928,8 +932,11 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
     @app.put("/api/settings")
     def put_settings():
         try:
-            write_settings(_json_body())
+            new = _json_body()
+            write_settings(new)
             load_config(config_path())  # vérification complète (sans cache)
+            if (with_windows := (new.get("schedule") or {}).get("with_windows")) is not None:
+                startup.enable(bool(with_windows))
         except Exception as exc:
             return jsonify(ok=False, error=str(exc)), 400
         return jsonify(ok=True)
@@ -1115,7 +1122,7 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
 
     # ---------- Recherches en boucle et passage automatique ----------
     loops_file = data_dir() / "saved_loops.json"
-    loops: dict[str, Any] = {"active": False, "last": _read_json(loops_file), "current": None}
+    loops: dict[str, Any] = {"active": False, "last": _read_json(loops_file), "current": None, "awake": ""}
 
     def loop_rows() -> list[dict[str, Any]]:
         try:
@@ -1163,6 +1170,12 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
         _write_json(loops_file, loops["last"])
         return row["name"]
 
+    def must_stay_awake() -> bool:
+        """Une boucle, un passage automatique ou un passage en cours : le PC ne doit pas se mettre en veille."""
+        config = current_config()
+        busy = state["running"] or check["running"]
+        return awake.allowed(config) and bool(busy or loop_rows() or pass_every(config))
+
     def loop_scheduler() -> None:
         from ..engine import housekeeping
 
@@ -1172,13 +1185,14 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
                 if turn % HOUSEKEEPING_TICKS == 0:
                     housekeeping(current_config())
                 loop_tick()
+                loops["awake"] = awake.keep_awake(must_stay_awake())
             except Exception as exc:  # le planificateur ne doit jamais s'arrêter
                 state["error"] = f"Recherche automatique : {exc}"[:200]
 
     if loops_enabled and not demo:
         loops["active"] = True
         threading.Thread(target=loop_scheduler, daemon=True, name="saved-loops").start()
-    app.extensions["loop_tick"] = loop_tick  # tests
+    app.extensions.update(loop_tick=loop_tick, must_stay_awake=must_stay_awake)  # tests
 
     @app.get("/api/saved-loops")
     def saved_loops():
@@ -1190,7 +1204,7 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
             rows[row["name"]] = {"last_s": round(now - last) if last else None,
                                  "next_s": max(0, round(last + loop_every(row) * 60 - now)) if last else 0,
                                  "every": loop_every(row)}
-        return jsonify(active=loops["active"], searches=rows,
+        return jsonify(active=loops["active"], searches=rows, awake=loops["awake"],
                        running=loops["current"] if state["running"] and (state.get("query") or "").startswith("🔁")
                        else None)
 

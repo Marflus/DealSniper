@@ -20,7 +20,7 @@ from typing import Any
 
 import httpx
 
-from . import analyzer, backup, filters, notifier, ranking
+from . import analyzer, awake, backup, filters, notifier, ranking
 from . import progress as progress_module
 from . import watch as watchlist_match
 from .config import data_dir, load_config
@@ -458,6 +458,7 @@ class Engine:
     async def housekeeping(self) -> None:
         """En surveillance continue : `housekeeping` toutes les 5 minutes."""
         while not self.stopping.is_set():
+            awake.keep_awake(awake.allowed(self.config))  # ici, et pas dans un autre fil d'exécution
             await self.sleep(300)
             await asyncio.to_thread(housekeeping, self.config)
 

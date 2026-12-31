@@ -50,6 +50,8 @@ les décisions en attente et les limites à respecter. Pour le détail technique
   (les prix vus sont réindexés une fois).
 - **Annonces écartées** : réexaminées gratuitement si les critères changent (`filters.criteria_id`), si le prix baisse ou
   si le titre change ; les annonces notées ne sont jamais repayées.
+- **Liste** : `Database.search` lit les 2 000 annonces notées les plus récentes et, plus loin dans la période, toutes
+  celles qui valent le coup (`WORTH_SEEING`) ; le nombre laissé de côté est affiché.
 - **Interface** : `app.js` (filtres et tris dans le navigateur, sur les données de `/api/ads`), `triage.js` (tri rapide),
   `style.css`. Marques en base : `favorite`, `hidden`, `reviewed` (déjà triée, remise à zéro si le prix baisse).
   Après une mise à jour, un bandeau demande de relancer `start_ui.bat` tant que l'ancien serveur tourne.
@@ -59,6 +61,9 @@ les décisions en attente et les limites à respecter. Pour le détail technique
 - **Planificateur** (dans l'interface, `loop_tick` de `web/app.py`, coupé en démo) : recherches enregistrées en boucle
   (`saved_searches` : `loop`, `every`, 30 min au moins ; horaires dans `data/saved_loops.json`) et passage automatique
   (`schedule.every_minutes`, 60 min au moins, « jamais » par défaut). Une chose à la fois, la plus en retard d'abord.
+- **PC de Marius (Windows)** : `awake.py` empêche la veille tant que quelque chose est prévu (`schedule.keep_awake`, jamais
+  sur batterie) ; `startup.py` relance l'interface à l'ouverture de session (option coupée par défaut : un fichier dans le
+  dossier « Démarrage », pas de clé dans `config.yaml`). Les deux sont essayés pour de vrai par le Windows de GitHub.
 - **Entretien** toutes les 5 minutes (`engine.housekeeping`, commun à l'interface et à `watch`) : messages en attente
   (`outbox`, 24 h), rappels de fin d'enchère, sauvegarde du jour (`backup.py`, `data/backups`).
 - **Site qui ne donne rien** : `sites/base.py` s'arrête après quelques pages refusées ou muettes, garde ce qui a été lu,
