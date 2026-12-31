@@ -1,4 +1,5 @@
 import asyncio
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
@@ -416,37 +417,33 @@ def test_watched_ad_is_always_notified(monkeypatch, config):
     assert notify([low], cfg) == [low]
 
 
-def test_ending_soon_selects_unreminded_auctions(tmp_path):
-    import asyncio
-    from datetime import UTC, datetime, timedelta
+def test_auction_ending_soon_is_reminded_once(config, monkeypatch):
+    from dealsniper import notifier
 
-    from dealsniper.db import Database
-    from dealsniper.models import Ad
-    from dealsniper.notifier import auction_reminder
+    def auction(number, minutes, score, **more):
+        end = datetime.now(UTC) + timedelta(minutes=minutes)
+        more = {"price_mode": "enchere", "ends_at": end.isoformat(), **more}
+        return Ad(title=f"PS5 n°{number}", url=f"https://www.ebay.fr/itm/{number}", source="ebay", price=120,
+                  analysis={"score_rentabilite": score}, **more)
 
-    soon = (datetime.now(UTC) + timedelta(minutes=8)).isoformat()
-    late = (datetime.now(UTC) + timedelta(hours=5)).isoformat()
-
-    async def scenario():
-        db = Database(tmp_path / "a.db")
-        a = Ad(title="PS5 enchère", url="https://www.ebay.fr/itm/1", source="ebay", price=120,
-               price_mode="enchere", ends_at=soon, analysis={"score_rentabilite": 8})
-        b = Ad(title="PS5 plus tard", url="https://www.ebay.fr/itm/2", source="ebay", price=120,
-               price_mode="enchere", ends_at=late, analysis={"score_rentabilite": 8})
-        fixe = Ad(title="PS5 prix fixe", url="https://www.ebay.fr/itm/3", source="ebay", price=120,
-                  analysis={"score_rentabilite": 8})
-        for ad in (a, b, fixe):
-            await db.remember(ad, "analyzed")
-        first = [x.uid for x in db.ending_soon(15)]
-        db.mark_reminded(a.uid)
-        second = db.ending_soon(15)
-        msg = auction_reminder(a)
-        db.close()
-        return first, second, msg
-
-    first, second, msg = asyncio.run(scenario())
-    assert len(first) == 1 and second == []  # seule l'enchère proche, une seule fois
-    assert "Enchère bientôt finie" in msg and "PS5 enchère" in msg
+    ads = [auction(1, 8, 8), auction(2, 300, 8), auction(3, 8, 8, price_mode="fixe"), auction(4, 8, 2),
+           auction(5, 8, 8), auction(6, 8, 2), auction(7, 8, 8, ends_at="bientôt")]
+    sent = []
+    monkeypatch.setattr(notifier.Notifier, "send_text", lambda self, text: sent.append(text) or True)
+    with Database(data_dir() / "dealsniper.db") as db:
+        for ad in ads:
+            asyncio.run(db.remember(ad, "analyzed"))
+        db.mark(ads[4].uid, hidden=True)
+        db.mark(ads[5].uid, favorite=True)
+    engine.housekeeping(config)
+    engine.housekeeping(config)
+    assert [text.split("n°")[1][0] for text in sent] == ["1", "6"]  # note suffisante ou favori, jamais une masquée
+    assert "Enchère bientôt finie (" in sent[0] and "120 €" in sent[0] and ads[0].url in sent[0]
+    config["notifier"]["auction_reminder_minutes"] = 0  # réglage coupé
+    with Database(data_dir() / "dealsniper.db") as db:
+        asyncio.run(db.remember(auction(8, 8, 9), "analyzed"))
+    engine.housekeeping(config)
+    assert len(sent) == 2
 
 
 def test_price_drop_detection(tmp_path):

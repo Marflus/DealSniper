@@ -574,19 +574,19 @@ def test_housekeeping_resends_and_backs_up(client, monkeypatch):
     """Sans aucun passage, l'interface ouverte renvoie les messages en attente et fait la sauvegarde du jour."""
     from dealsniper.config import data_dir
     from dealsniper.db import Database
+    from dealsniper.engine import housekeeping
     from dealsniper.notifier import Delivery
-    from dealsniper.web.app import create_app
 
+    c, path = client
     sent = []
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "jeton")
     monkeypatch.setenv("TELEGRAM_CHAT_ID", "1")
     monkeypatch.setattr("dealsniper.notifier._post", lambda *a, **k: sent.append(a) or Delivery(True))
     with Database(data_dir() / "dealsniper.db") as db:
         db.keep_message("telegram", {"text": "Bonne affaire"})
-    app = create_app()
-    assert app.test_client().get("/api/status").get_json()["waiting_messages"] == 1
-    app.extensions["housekeeping"]()
-    assert len(sent) == 1 and app.test_client().get("/api/status").get_json()["waiting_messages"] == 0
+    assert c.get("/api/status").get_json()["waiting_messages"] == 1
+    housekeeping(load_config(path))
+    assert len(sent) == 1 and c.get("/api/status").get_json()["waiting_messages"] == 0
     assert len(list((data_dir() / "backups").glob("dealsniper-*.zip"))) == 1
-    app.extensions["housekeeping"]()  # une seule sauvegarde par jour, un message n'est jamais renvoyé deux fois
+    housekeeping(load_config(path))  # une seule sauvegarde par jour, un message n'est jamais renvoyé deux fois
     assert len(sent) == 1 and len(list((data_dir() / "backups").glob("*.zip"))) == 1

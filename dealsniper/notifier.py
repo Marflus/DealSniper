@@ -402,23 +402,27 @@ def notify(ads: list[Ad], config: dict[str, Any]) -> list[Ad]:
     return sent
 
 
-def auction_reminder(ad: Ad) -> str:
-    """Message court de rappel de fin d'enchère."""
-    end = ""
-    with contextlib.suppress(ValueError, TypeError):
-        end = datetime.fromisoformat(str(ad.ends_at).replace("Z", "+00:00")).astimezone().strftime("%H:%M")
-    price = _eur(ad.price)
-    return (f"⏰ Enchère bientôt finie{f' ({end})' if end else ''} — {ad.title}\n"
-            f"Enchère actuelle : {price}\n{ad.url}")
-
-
-def worth_an_alert(drop: dict[str, Any], config: dict[str, Any]) -> bool:
-    """Baisse de prix à signaler : annonce en favori, ou au moins « à vérifier » à son nouveau prix. Jamais une annonce
-    masquée, ni une annonce qui reste mauvaise une fois moins chère."""
-    if drop["status"] != "analyzed" or drop.get("hidden"):
+def worth_an_alert(ad: dict[str, Any], config: dict[str, Any]) -> bool:
+    """Baisse de prix ou fin d'enchère à signaler : annonce en favori, ou au moins « à vérifier » (à son nouveau prix).
+    Jamais une annonce masquée, ni une annonce qui reste mauvaise une fois moins chère."""
+    if ad["status"] != "analyzed" or ad.get("hidden"):
         return False
     cfg = config["notifier"]
-    return bool(drop.get("favorite")) or (drop["score"] or 0) >= int(cfg.get("watch_score") or cfg["min_score"])
+    return bool(ad.get("favorite")) or (ad["score"] or 0) >= int(cfg.get("watch_score") or cfg["min_score"])
+
+
+def remind_auctions(config: dict[str, Any]) -> None:
+    """Prévient peu avant la fin d'une enchère intéressante, une seule fois. Appelé toutes les 5 minutes."""
+    minutes = float(config["notifier"].get("auction_reminder_minutes") or 0)
+    if not minutes:
+        return
+    with Database(data_dir() / "dealsniper.db") as db:
+        for ad in db.ending_soon(minutes + 5):
+            if worth_an_alert(ad, config):
+                end = datetime.fromisoformat(str(ad["ends_at"]).replace("Z", "+00:00")).astimezone()
+                Notifier().send_text(f"⏰ Enchère bientôt finie ({end:%H:%M}) — {ad['title']}\n"
+                                     f"Enchère actuelle : {_eur(ad['price'])}\n{ad['url']}")
+                db.mark_reminded(ad["uid"])
 
 
 def notify_price_drops(drops: list[dict[str, Any]]) -> None:

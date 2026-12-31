@@ -176,7 +176,7 @@ LOOP_DEFAULT_MINUTES = 60
 PASS_MIN_MINUTES = 60      # passage automatique : toutes les recherches de tous les sites, donc plus espacé
 FULL_PASS = "passage complet"
 LOOP_TICK_S = 30           # le planificateur regarde toutes les 30 s si une recherche ou un passage est dû
-HOUSEKEEPING_TICKS = 10    # messages en attente et sauvegarde du jour : toutes les 5 min
+HOUSEKEEPING_TICKS = 10    # messages en attente, rappels d'enchère et sauvegarde du jour : toutes les 5 min
 
 
 def _read_json(path: Path) -> dict[str, Any]:
@@ -1157,31 +1157,22 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
         _write_json(loops_file, loops["last"])
         return row["name"]
 
-    def housekeeping() -> None:
-        """Même sans passage : messages en attente renvoyés dès que la connexion revient, sauvegarde du jour."""
-        from ..notifier import enabled, resend
-
-        if enabled(current_config()):
-            resend()
-        backup.daily()
-
     def loop_scheduler() -> None:
+        from ..engine import housekeeping
+
         for turn in itertools.count():
             time.sleep(LOOP_TICK_S)
             try:
+                if turn % HOUSEKEEPING_TICKS == 0:
+                    housekeeping(current_config())
                 loop_tick()
             except Exception as exc:  # le planificateur ne doit jamais s'arrêter
                 state["error"] = f"Recherche automatique : {exc}"[:200]
-            if turn % HOUSEKEEPING_TICKS == 0:
-                try:
-                    housekeeping()
-                except Exception as exc:
-                    log.warning("Messages en attente ou sauvegarde du jour : %s", exc)
 
     if loops_enabled and not demo:
         loops["active"] = True
         threading.Thread(target=loop_scheduler, daemon=True, name="saved-loops").start()
-    app.extensions.update(loop_tick=loop_tick, housekeeping=housekeeping)  # tests
+    app.extensions["loop_tick"] = loop_tick  # tests
 
     @app.get("/api/saved-loops")
     def saved_loops():

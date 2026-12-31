@@ -3,13 +3,15 @@
 FROM python:3.13-slim
 
 # Tout ce qui vous appartient (base, configuration, clés, sauvegardes) est dans /data, gardé d'une version à l'autre.
-ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PLAYWRIGHT_BROWSERS_PATH=/opt/navigateur TZ=Europe/Paris \
+ENV PYTHONUNBUFFERED=1 TZ=Europe/Paris PLAYWRIGHT_BROWSERS_PATH=/opt/navigateur \
     DEALSNIPER_DATA_DIR=/data DEALSNIPER_CONFIG=/data/config.yaml DEALSNIPER_ENV=/data/.env \
     DEALSNIPER_ADDRESS="<adresse-du-serveur>"
 
 WORKDIR /app
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt \
+# libatomic1 : pour Node, livré avec Playwright.
+RUN apt-get update && apt-get install --yes --no-install-recommends libatomic1 \
+    && pip install --no-cache-dir -r requirements.txt \
     && playwright install --with-deps --only-shell chromium \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --uid 1000 --create-home app \

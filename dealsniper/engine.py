@@ -14,6 +14,7 @@ import signal
 import sys
 import threading
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -454,29 +455,11 @@ class Engine:
             await self.db.record_site_error(site.name, reason)
             self.progress.done(site.label, reason, ok=False)
 
-    async def auction_reminders(self) -> None:
-        """En surveillance continue : prévient ~N minutes avant la fin d'une enchère bien notée."""
-        minutes = float(self.config["notifier"].get("auction_reminder_minutes") or 10)
-        while not self.stopping.is_set():
-            try:
-                ending = await asyncio.to_thread(self.db.ending_soon, int(minutes) + 5)
-                for ad in ending if notifier.enabled(self.config) else []:
-                    await asyncio.to_thread(notifier.Notifier().send_text, notifier.auction_reminder(ad))
-                    await asyncio.to_thread(self.db.mark_reminded, ad.uid)
-                    log.info("Rappel d'enchère : %s", ad.title[:50])
-            except Exception:
-                log.exception("Vérification des fins d'enchère en échec")
-            await self.sleep(120)
-
-    async def resend_messages(self) -> None:
-        """En surveillance continue : les messages en attente repartent dès que la connexion revient."""
+    async def housekeeping(self) -> None:
+        """En surveillance continue : `housekeeping` toutes les 5 minutes."""
         while not self.stopping.is_set():
             await self.sleep(300)
-            try:
-                if notifier.enabled(self.config):
-                    await asyncio.to_thread(notifier.resend)
-            except Exception:
-                log.exception("Renvoi des messages en attente en échec")
+            await asyncio.to_thread(housekeeping, self.config)
 
     async def watch_site(self, site: Site) -> None:
         await self.sleep(random.uniform(0, 30))  # démarrages étalés
@@ -487,6 +470,18 @@ class Engine:
             next_run = (datetime.now() + timedelta(seconds=wait)).strftime("%H:%M")
             self.progress.append(site.label, f" · prochain passage à {next_run}")
             await self.sleep(wait)
+
+
+def housekeeping(config: dict[str, Any]) -> None:
+    """Entre deux passages : messages en attente renvoyés, rappels de fin d'enchère, sauvegarde du jour."""
+    chores: list[Callable[[], object]] = [backup.daily]
+    if notifier.enabled(config):
+        chores += [notifier.resend, lambda: notifier.remind_auctions(config)]
+    for chore in chores:
+        try:
+            chore()
+        except Exception:  # l'une n'empêche pas les autres
+            log.exception("Sauvegarde du jour, messages en attente ou rappels : nouvel essai dans 5 minutes")
 
 
 def _live_logging(progress: Progress) -> None:
@@ -520,12 +515,7 @@ async def _main(config: dict[str, Any], forever: bool, live: bool = False) -> No
         log.error("Aucun site configuré (voir config.yaml > sites et les secrets dans .env).")
         return
     settings = load_config()  # celle du fichier : une recherche ponctuelle en remplace une partie dans `config`
-    try:  # avant toute écriture : la sauvegarde du jour garde l'état d'avant le passage
-        await asyncio.to_thread(backup.daily)
-        if notifier.enabled(settings):
-            await asyncio.to_thread(notifier.resend)
-    except Exception:
-        log.exception("Sauvegarde du jour ou messages en attente : nouvel essai au prochain passage")
+    await asyncio.to_thread(housekeeping, settings)  # avant : la sauvegarde du jour garde l'état d'avant le passage
     db = Database(data_dir() / "dealsniper.db")
     await db.forget_older_than(int(config["storage"]["seen_retention_days"]))
     if full_pass(config):
@@ -557,10 +547,7 @@ async def _main(config: dict[str, Any], forever: bool, live: bool = False) -> No
                     with contextlib.suppress(NotImplementedError, ValueError, RuntimeError):
                         asyncio.get_running_loop().add_signal_handler(sig, engine.stopping.set)
                 log.info("Surveillance continue : %s", ", ".join(s.name for s in sites))
-                tasks = [engine.resend_messages(), *(engine.watch_site(s) for s in sites)]
-                if float(config["notifier"].get("auction_reminder_minutes") or 0) > 0:
-                    tasks.append(engine.auction_reminders())  # rappels de fin d'enchère
-                await asyncio.gather(*tasks)
+                await asyncio.gather(engine.housekeeping(), *(engine.watch_site(s) for s in sites))
             else:
                 # Sites en parallèle : chacun garde son propre rythme, seul le total est plus court.
                 await asyncio.gather(*(engine.process_safely(site) for site in sites))

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import sqlite3
 import statistics
@@ -10,6 +11,7 @@ import threading
 from collections.abc import Callable, Iterable, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 from .models import Ad
 from .tastes import Tastes
@@ -448,25 +450,17 @@ class Database:
                 updates.append((uid, {**ad, "image": images[uid]}))
         await asyncio.to_thread(self._save_data, updates)
 
-    def ending_soon(self, minutes: int) -> list[Ad]:
-        """Enchères notées qui se terminent dans la fenêtre à venir et pas encore rappelées."""
+    def ending_soon(self, minutes: float) -> list[dict[str, Any]]:
+        """Enchères notées qui se terminent d'ici `minutes` et pas encore rappelées."""
         now = _now()
-        until = now + timedelta(minutes=minutes)
-        # Filtre JSON côté SQLite : seules les enchères sont décodées (vérifié toutes les 2 minutes).
-        rows = self._sql("SELECT data FROM seen WHERE status = 'analyzed' "
+        rows = self._sql(f"SELECT {ITEM_COLUMNS} FROM seen WHERE status = 'analyzed' "
                          "AND json_extract(data, '$.price_mode') = 'enchere'")
         out = []
-        for (data,) in rows:
-            ad = json.loads(data or "{}")
-            end = ad.get("ends_at")
-            if ad.get("price_mode") != "enchere" or not end or ad.get("reminded"):
-                continue
-            try:
-                when = datetime.fromisoformat(str(end).replace("Z", "+00:00"))
-            except ValueError:
-                continue
-            if now <= when <= until:
-                out.append(Ad.from_dict(ad))
+        for ad in map(_item, rows):
+            with contextlib.suppress(ValueError, TypeError):  # fin inconnue
+                end = datetime.fromisoformat(str(ad.get("ends_at")).replace("Z", "+00:00"))
+                if not ad.get("reminded") and now <= end <= now + timedelta(minutes=minutes):
+                    out.append(ad)
         return out
 
     def mark_reminded(self, uid: str) -> None:
