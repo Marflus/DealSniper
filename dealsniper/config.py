@@ -194,5 +194,6 @@ def write_secrets(values: dict[str, str]) -> list[str]:
 def setup_logging(verbose: bool = False) -> None:
     logging.basicConfig(level=logging.DEBUG if verbose else logging.INFO,
                         format="%(asctime)s %(levelname)-7s %(name)s: %(message)s", datefmt="%H:%M:%S")
-    for noisy in ("httpx", "httpx2", "httpcore", "httpcore2", "urllib3", "anthropic"):
+    # Sans leurs lignes (une par image affichée…), le lien, les passages et les erreurs restent lisibles.
+    for noisy in ("httpx", "httpx2", "httpcore", "httpcore2", "urllib3", "anthropic", "werkzeug"):
         logging.getLogger(noisy).setLevel(logging.WARNING)

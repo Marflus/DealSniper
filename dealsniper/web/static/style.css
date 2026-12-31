@@ -181,7 +181,8 @@ h2 { margin: 28px 0 10px; font-size: 16px; }
 textarea { width: 100%; resize: vertical; }
 button.danger { color: var(--bad); border-color: transparent; background: transparent; }
 .banner.error { background: #fde8e8; color: #9b1c1c; border-radius: 10px; padding: 12px 14px; margin-bottom: 14px; white-space: pre-wrap; }
-#toast { position: fixed; right: 18px; bottom: 18px; background: var(--fg); color: var(--bg); padding: 10px 14px; border-radius: 10px; box-shadow: var(--shadow); }
+#toast { position: fixed; inset: auto 18px 18px auto; max-width: calc(100vw - 36px); margin: 0; border: 0; padding: 10px 14px;
+  border-radius: 10px; background: var(--fg); color: var(--bg); box-shadow: var(--shadow); }
 
 @media (max-width: 700px) {
   .topbar { padding: 10px 14px; }
@@ -441,6 +442,7 @@ dialog.details .close:hover { background: var(--soft); }
 .d-row > span { color: var(--muted); white-space: nowrap; }
 .d-row b { text-align: right; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
 .d-desc { margin-top: 12px; font-size: 13px; }
+.d-desc > button { float: right; padding: 0 4px; }
 .d-desc summary { cursor: pointer; color: var(--muted); font-weight: 600; }
 .d-desc p { white-space: pre-wrap; color: var(--muted); }
 .d-questions { margin-top: 14px; padding: 12px 14px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 8%, var(--card)); font-size: 14px; }

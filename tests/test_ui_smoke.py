@@ -12,6 +12,8 @@ from conftest import no_browser
 from werkzeug.serving import make_server
 
 from dealsniper import progress
+from dealsniper.config import data_dir, load_config
+from dealsniper.db import Database
 from dealsniper.web.app import create_app
 
 
@@ -149,6 +151,60 @@ def test_saved_searches_tab(server):
     assert posted[-1]["name"] == "Consoles portables"
 
 
+def test_nothing_typed_is_lost_while_settings_load_or_save(server):
+    """Réseau lent : ce qui est ajouté dès l'ouverture, ou tapé pendant l'enregistrement, n'est pas effacé."""
+    sync_api = pytest.importorskip("playwright.sync_api")
+    expect = sync_api.expect
+    with sync_api.sync_playwright() as p:
+        browser = _browser(p)
+        page = browser.new_page()
+        page.set_default_timeout(8000)
+        page.add_init_script("""const real = window.fetch;
+            window.fetch = async (url, options) => {
+                if (url === "/api/settings") await new Promise((done) => setTimeout(done, 400));
+                return real(url, options);
+            };""")
+        page.goto(server)
+        page.click(".tab[data-tab=saved]")
+        page.click("#add-saved")
+        cards, status = page.locator("#saved-list [data-saved]"), page.locator("#save-status")
+        expect(cards).to_have_count(3)
+        cards.last.locator('[data-s="queries"] .tag-input').fill("ps5,")
+        name = cards.last.locator('[data-s="name"]')
+        name.fill("Consoles")
+        name.press("Control+s")
+        name.press_sequentially(" portables")
+        expect(page.locator("#toast")).to_contain_text("Réglages enregistrés")
+        expect(name).to_have_value("Consoles portables")
+        expect(status).to_contain_text("Modifications non enregistrées")
+        name.press("Control+s")
+        expect(status).to_have_text("Tout est enregistré")
+        expect(cards).to_have_count(3)
+        browser.close()
+    assert load_config()["saved_searches"][-1]["name"] == "Consoles portables"
+
+
+def test_search_saved_from_the_search_tab(server):
+    """« ☆ Enregistrer » : confirmé une fois fait ; un échec se voit, et un nouvel essai ne crée pas de double."""
+    sync_api = pytest.importorskip("playwright.sync_api")
+    refused = [True]
+    with sync_api.sync_playwright() as p:
+        browser = _browser(p)
+        page = browser.new_page()
+        page.set_default_timeout(8000)
+        page.on("dialog", lambda dialog: dialog.accept("Portables du soir"))
+        page.route("**/api/settings", lambda route: route.fulfill(status=400, json={"error": "disque plein"})
+                   if route.request.method == "PUT" and refused[0] else route.continue_())
+        page.goto(server)
+        page.click(".tab[data-tab=search]")
+        page.fill("#qs-query", "thinkpad t480")
+        for refused[0], notice in ((True, "❌ disque plein"), (False, "☆ Recherche enregistrée (onglet Enregistrées)")):
+            page.click("#qs-save")
+            sync_api.expect(page.locator("#toast")).to_have_text(notice)
+        browser.close()
+    assert [s["name"] for s in load_config()["saved_searches"]].count("Portables du soir") == 1
+
+
 def test_saved_search_loop_toggle(server):
     """« En boucle » : intervalle limité à 30 min, enregistré, puis état du prochain scan affiché."""
     sync_api = pytest.importorskip("playwright.sync_api")
@@ -224,6 +280,39 @@ def test_link_analysis_tab(server):
         browser.close()
     assert errors == []
     assert bodies[-1]["title"] == "ThinkCentre M920q" and bodies[-1]["price"] == "95"
+
+
+def test_analysis_survives_a_cut_connection(server, monkeypatch):
+    """Téléphone verrouillé pendant l'analyse : son résultat s'affiche au retour, sans en payer une deuxième."""
+    sync_api = pytest.importorskip("playwright.sync_api")
+    paid, tries = [], []
+
+    def analysis(ad, config):
+        paid.append(ad.uid)
+        return {"revente_basse": 170, "revente_typique": 195, "revente_haute": 220, "confiance": "élevée",
+                "sources": [], "resume": "Modèle recherché.", "prix_achat_max": 120, "cost_usd": 0.02, "ventes": []}
+
+    monkeypatch.setattr("dealsniper.deep.analyze_market", analysis)
+
+    def cut(route):
+        tries.append(route.request.headers["x-request-id"])
+        if len(tries) == 1:
+            route.fetch()  # reçue et faite par le serveur, mais la réponse n'arrive pas
+            route.abort("connectionreset")
+        else:
+            route.continue_()
+
+    with sync_api.sync_playwright() as p:
+        browser = _browser(p)
+        page = browser.new_page()
+        page.set_default_timeout(8000)
+        page.route("**/market-analysis?*", cut)
+        page.goto(server)
+        page.click("#ads .ad [data-info]")
+        page.click("#details [data-deep]")
+        sync_api.expect(page.locator("#details")).to_contain_text("Modèle recherché.")
+        browser.close()
+    assert len(paid) == 1 and len(tries) == 2 and tries[0] == tries[1]
 
 
 # Une annonce par verdict (voir le barème dans costs.py : achat max = 60 % d'une revente de 200 €, soit 120 €).
@@ -505,8 +594,7 @@ def test_installation_status_and_automatic_pass(server):
     """Réglages : problème d'un site avec l'image de la page reçue, messages en attente, passage automatique."""
     import asyncio
 
-    from dealsniper.config import config_file, data_dir, load_config
-    from dealsniper.db import Database
+    from dealsniper.config import config_file
     from dealsniper.sites.base import snapshot_path
 
     sync_api = pytest.importorskip("playwright.sync_api")
@@ -542,6 +630,71 @@ def test_installation_status_and_automatic_pass(server):
         assert load_config(config_file())["schedule"]["every_minutes"] == 120
         page.reload()
         page.wait_for_function("document.querySelector('#s-auto').value === '120'")
+        browser.close()
+    assert errors == []
+
+
+def test_copy_from_an_open_ad_on_a_phone(server):
+    """Téléphone sur le Wi-Fi (http) : « Copier » dans la fiche copie vraiment, et le message passe devant la fiche."""
+    sync_api = pytest.importorskip("playwright.sync_api")
+    text = "Vends PC en panne. " + "Écran parfait, clavier AZERTY. " * 60 + "\nVendu sans chargeur."
+    with Database(data_dir() / "dealsniper.db") as db:
+        ad = db.ad_data("ebay:100000000001")
+        db._save_data([(ad["uid"], {**ad, "description": text})])
+    with sync_api.sync_playwright() as p:
+        browser = _browser(p)
+        context = browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True)
+        context.grant_permissions(["clipboard-read"])  # pour relire ce qui est copié
+        page = context.new_page()
+        page.set_default_timeout(8000)
+        page.add_init_script("Object.defineProperty(window, 'isSecureContext', { value: false })")
+        page.goto(server)
+        page.click("#ads .ad [data-info]")
+        toast, message = page.locator("#toast"), page.locator("#details [data-nego-text]")
+        for button, notice in (("copy-desc", "Description copiée"), ("nego", "Message de négociation copié"),
+                               ("copy-nego", "Message copié")):
+            page.click(f"#details [data-{button}]")
+            sync_api.expect(toast).to_contain_text(notice)
+            copied = page.evaluate("navigator.clipboard.readText()")
+            assert copied == (text if button == "copy-desc" else message.input_value())
+            box = toast.bounding_box()
+            center = {"x": box["x"] + box["width"] / 2, "y": box["y"] + box["height"] / 2, "width": 8, "height": 8}
+            seen = page.screenshot(clip=center)
+            toast.evaluate("(el) => el.style.visibility = 'hidden'")
+            assert page.screenshot(clip=center) != seen, "message caché derrière la fiche"
+            toast.evaluate("(el) => el.style.visibility = ''")
+            page.evaluate("copyText('autre chose')")
+        browser.close()
+
+
+def test_server_stopped_keeps_the_list_and_says_so(server):
+    """Fenêtre noire fermée, Wi-Fi coupé : les annonces restent affichées, et chaque action ratée est expliquée."""
+    sync_api = pytest.importorskip("playwright.sync_api")
+    errors = []
+    with Database(data_dir() / "dealsniper.db") as db:
+        db.add_purchase({"title": "Dell Latitude", "buy_price": 50})
+    with sync_api.sync_playwright() as p:
+        browser = _browser(p)
+        page = browser.new_page()
+        page.set_default_timeout(8000)
+        page.on("pageerror", lambda exc: errors.append(str(exc)))
+        page.on("dialog", lambda dialog: dialog.accept())
+        page.goto(server)
+        page.click(".tab[data-tab=purchases]")
+        page.wait_for_selector("#p-list [data-del]")
+        page.route("**/api/**", lambda route: route.abort("connectionrefused"))
+
+        def refused(action):
+            page.evaluate("toast('')")
+            action()
+            sync_api.expect(page.locator("#toast")).to_contain_text("ne répond plus")
+
+        refused(lambda: page.click("#p-list [data-del]"))
+        assert page.locator("#p-list [data-del]").count() == 1
+        page.click(".tab[data-tab=ads]")
+        refused(lambda: page.evaluate("loadAds()"))
+        refused(lambda: page.click("#ads .ad [data-fav]"))
+        assert page.locator("#ads .ad").count() == 1
         browser.close()
     assert errors == []
 

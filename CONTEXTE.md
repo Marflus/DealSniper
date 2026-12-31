@@ -53,6 +53,9 @@ les décisions en attente et les limites à respecter. Pour le détail technique
 - **Interface** : `app.js` (filtres et tris dans le navigateur, sur les données de `/api/ads`), `triage.js` (tri rapide),
   `style.css`. Marques en base : `favorite`, `hidden`, `reviewed` (déjà triée, remise à zéro si le prix baisse).
   Après une mise à jour, un bandeau demande de relancer `start_ui.bat` tant que l'ancien serveur tourne.
+- **Téléphone** (http sur le Wi-Fi) : ni presse-papiers moderne, ni connexion sûre. Copie et messages doivent marcher
+  fiche ouverte (`copyText`, `toast`) ; une analyse coupée est redemandée avec le même numéro (`paidApi`, `web/once.py`)
+  et n'est donc payée qu'une fois ; une coupure ne vide pas la liste.
 - **Planificateur** (dans l'interface, `loop_tick` de `web/app.py`, coupé en démo) : recherches enregistrées en boucle
   (`saved_searches` : `loop`, `every`, 30 min au moins ; horaires dans `data/saved_loops.json`) et passage automatique
   (`schedule.every_minutes`, 60 min au moins, « jamais » par défaut). Une chose à la fois, la plus en retard d'abord.

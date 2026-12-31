@@ -1,3 +1,7 @@
+import itertools
+import threading
+from concurrent.futures import ThreadPoolExecutor
+
 from dealsniper.config import load_config
 
 
@@ -135,6 +139,33 @@ def test_market_analysis_endpoint(client, monkeypatch):
     ad = next(a for a in c.get("/api/ads").get_json()["ads"] if a["uid"] == uid)
     assert ad["market_deep"]["confiance"] == "élevée" and ad["market_deep"]["ventes"][0]["prix"] == 190
     assert c.post("/api/ads/inconnue/market-analysis").status_code == 404
+
+
+def test_paid_analysis_asked_again_is_done_only_once(client, monkeypatch):
+    """Connexion coupée (téléphone verrouillé) : la même demande, renvoyée pendant ou après, n'est pas repayée."""
+    c, _ = client
+    started, finish, prices = threading.Event(), threading.Event(), itertools.count(100)
+
+    def slow(ad, config):
+        started.set()
+        assert finish.wait(10)
+        return {"revente_typique": next(prices), "cost_usd": 0.05}
+
+    monkeypatch.setattr("dealsniper.deep.analyze_market", slow)
+
+    def ask(number):
+        reply = c.application.test_client().post("/api/ads/ebay:100000000001/market-analysis",
+                                                 headers={"X-Request-Id": number} if number else {})
+        return reply.status_code, reply.get_json()["market_deep"]["revente_typique"]
+
+    with ThreadPoolExecutor() as pool:
+        first = pool.submit(ask, "a")
+        assert started.wait(10)
+        again = pool.submit(ask, "a")
+        finish.set()
+        assert first.result(10) == again.result(10) == (200, 100)
+    assert ask("a") == (200, 100)
+    assert [ask("b"), ask(None), ask(None)] == [(200, 101), (200, 102), (200, 103)]  # vraies nouvelles demandes
 
 
 def test_secrets_written_to_env(client, tmp_path):

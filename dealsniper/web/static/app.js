@@ -50,15 +50,19 @@ const store = {
   },
 };
 
+// « popover » : devant tout le reste, même la fiche ou le tri rapide ouverts (refermé puis rouvert, il repasse devant).
 function toast(message) {
   const el = $("#toast");
+  const show = (on) => { el.hidden = !on; el.togglePopover?.(on); };
   el.textContent = message;
-  el.hidden = false;
+  show(false);
+  show(true);
   clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => (el.hidden = true), 3500);
+  toast.timer = setTimeout(show, 3500, false);
 }
 
-// Copie dans le presse-papiers, avec repli pour l'accès en HTTP local (téléphone sur le Wi-Fi).
+// Copie dans le presse-papiers. En HTTP local (téléphone sur le Wi-Fi), le navigateur n'accepte que la copie d'un champ
+// sélectionné, qui doit se trouver dans la fenêtre ouverte par-dessus la page : le reste est inactif.
 async function copyText(text) {
   try {
     if (navigator.clipboard && window.isSecureContext) {
@@ -66,20 +70,37 @@ async function copyText(text) {
       return true;
     }
   } catch (e) { /* repli ci-dessous */ }
-  const ta = document.createElement("textarea");
-  ta.value = text;
-  ta.style.position = "fixed";
-  ta.style.opacity = "0";
-  document.body.appendChild(ta);
-  ta.select();
-  let ok = false;
-  try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
-  ta.remove();
+  const before = document.activeElement;
+  const field = Object.assign(document.createElement("textarea"), { value: text, readOnly: true });
+  field.style.cssText = "position: fixed; top: 0; opacity: 0";
+  ($("dialog[open]") || document.body).append(field);
+  field.focus({ preventScroll: true });
+  field.setSelectionRange(0, text.length);
+  const ok = document.activeElement === field && document.execCommand("copy");
+  field.remove();
+  before?.focus({ preventScroll: true });
   return ok;
 }
 
-async function api(url, options = {}) {
-  const resp = await fetch(url, { headers: { "Content-Type": "application/json" }, ...options });
+// Bouton « Copier » : dit ce qui est copié, ou que c'est impossible.
+async function copyAndTell(text, done) {
+  toast(await copyText(text) ? `📋 ${done} !` : "❌ Copie impossible : sélectionnez le texte à la main");
+}
+
+// Requête au serveur. Une coupure passagère (téléphone qui se réveille, Wi-Fi) est rattrapée par de nouveaux essais si la
+// demande peut être répétée sans risque ; sinon, une explication plutôt que « Failed to fetch ».
+async function request(url, options = {}, retries = options.method ? 0 : 1) {
+  try {
+    return await fetch(url, options);
+  } catch (e) {
+    if (!retries) throw new Error("Deal Sniper ne répond plus : sa fenêtre noire est sans doute fermée, relancez start_ui.bat");
+    await new Promise((resume) => setTimeout(resume, 2000));
+    return request(url, options, retries - 1);
+  }
+}
+
+async function api(url, options = {}, retries) {
+  const resp = await request(url, { headers: { "Content-Type": "application/json" }, ...options }, retries);
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok) {
     // 404 sans message : fonction absente du serveur, qui tourne encore avec l'ancienne version
@@ -91,6 +112,17 @@ async function api(url, options = {}) {
     throw err;
   }
   return data;
+}
+
+// Analyse payante. Elle continue sur le PC même si la connexion se coupe (téléphone verrouillé) : la demande repart alors
+// avec le même numéro, et reçoit le résultat de la première au lieu d'en payer une deuxième (web/once.py).
+const paidApi = (url, payload = {}) => api(url, { method: "POST", body: JSON.stringify(payload),
+  headers: { "Content-Type": "application/json", "X-Request-Id": `${Date.now()}-${Math.random()}` } }, 5);
+
+// Action demandée d'un clic : vrai si elle est faite, sinon l'erreur s'affiche.
+async function attempt(url, options) {
+  try { await api(url, options); } catch (e) { toast("❌ " + e.message); return false; }
+  return true;
 }
 
 // ---------- Onglets ----------
@@ -372,6 +404,7 @@ async function loadAds() {
     fillSelect("#f-category", new Set(allAds.map((a) => a.category).filter(Boolean)));
     renderAds(true);  // rafraîchissement : on reste sur la même page
   } catch (e) {
+    if (allAds.length) return toast("❌ " + e.message);  // la liste déjà affichée reste là
     $("#ads").innerHTML = `<div class="empty">Impossible de charger les annonces : ${esc(e.message)}</div>`;
   }
 }
@@ -706,7 +739,8 @@ function showDetails(uid) {
           ${card("Vendeur", sellerRows(ad.seller, row))}
         </div>
         <div id="d-nego-box">${ad._nego ? negotiationBox(ad.uid, ad._nego.message, ad._nego.offre_max, ad.price) : ""}</div>
-        ${desc ? `<details class="d-desc" ${desc.length < 500 ? "open" : ""}><summary>Description du vendeur</summary><p>${esc(desc.slice(0, 1500))}${desc.length > 1500 ? "…" : ""}</p></details>` : ""}
+        ${desc ? `<div class="d-desc"><button type="button" class="link" data-copy-desc="${esc(ad.uid)}">Copier</button>
+          <details ${desc.length < 500 ? "open" : ""}><summary>Description du vendeur</summary><p>${esc(desc)}</p></details></div>` : ""}
       </div>
     </div>
     ${deepBlock(ad)}`;
@@ -805,11 +839,7 @@ async function negotiateAd(uid) {
   }
 }
 
-async function copyNegotiation(btn) {
-  const text = btn.closest(".nego-box")?.querySelector("[data-nego-text]")?.value.trim();
-  if (!text) return;
-  toast(await copyText(text) ? "📋 Message copié !" : "❌ Copie impossible : sélectionnez le texte à la main");
-}
+const copyNegotiation = (btn) => copyAndTell(btn.closest(".nego-box").querySelector("[data-nego-text]").value.trim(), "Message copié");
 
 // Constat de l'IA sur la photo de l'annonce (état visible, défauts, cohérence avec le titre).
 const PHOTO_STATE = { bon: ["good", "bon état visible"], moyen: ["mid", "état moyen"], mauvais: ["low", "mauvais état"],
@@ -828,7 +858,7 @@ async function askQuestions(uid) {
   const btn = $("#details-body [data-questions]");
   if (btn) { btn.disabled = true; btn.textContent = "⏳ Préparation des questions…"; }
   try {
-    const data = await api(`/api/ads/${encodeURIComponent(uid)}/questions`, { method: "POST" });
+    const data = await paidApi(`/api/ads/${encodeURIComponent(uid)}/questions`);
     if (ad) ad.market_deep = { ...(ad.market_deep || {}), questions: data.questions };
     showDetails(uid);
   } catch (e) {
@@ -909,7 +939,7 @@ async function deepMarket(uid) {
   const btn = $("#details-body").querySelector(`[data-deep]`);
   if (btn) { btn.disabled = true; btn.classList.add("loading"); btn.innerHTML = "<span>⏳ Analyse…</span><small>prix réels sur le web</small>"; }
   try {
-    const data = await api(`/api/ads/${encodeURIComponent(uid)}/market-analysis?${nearParam().slice(1)}`, { method: "POST" });
+    const data = await paidApi(`/api/ads/${encodeURIComponent(uid)}/market-analysis?${nearParam().slice(1)}`);
     // La carte reprend la revente, la marge, la note et le verdict ; le message de l'analyse remplace celui préparé avant.
     Object.assign(ad, data.ad, { _nego: null });
     showDetails(uid);
@@ -960,7 +990,7 @@ async function buyAd(uid) {
 }
 
 function onAdAction(e) {
-  const t = e.target.closest("[data-info],[data-fav],[data-hide],[data-buy],[data-deep],[data-questions],[data-nego],[data-copy-nego]");
+  const t = e.target.closest("[data-info],[data-fav],[data-hide],[data-buy],[data-deep],[data-questions],[data-nego],[data-copy-nego],[data-copy-desc]");
   if (!t) {  // clic sur la carte, hors liens et boutons : la fiche s'ouvre
     const card = e.target.closest(".ad");
     if (card && !e.target.closest("a, button") && !String(getSelection())) showDetails(card.dataset.uid);
@@ -974,6 +1004,7 @@ function onAdAction(e) {
   else if (t.dataset.questions) askQuestions(t.dataset.questions);
   else if (t.dataset.nego) negotiateAd(t.dataset.nego);
   else if (t.dataset.copyNego) copyNegotiation(t);
+  else if (t.dataset.copyDesc) copyAndTell(findAd(t.dataset.copyDesc).description.trim(), "Description copiée");
 }
 $("#ads").addEventListener("click", onAdAction);
 $("#details-body").addEventListener("click", onAdAction);
@@ -1427,10 +1458,11 @@ function syncRanges() {
 }
 document.addEventListener("input", (e) => { if (e.target.type === "range") syncRanges(); });
 
-// Modifications non enregistrées.
-let savedSnapshot = "";
+// Modifications non enregistrées. `touched` : quelque chose a été saisi depuis le dernier envoi.
+let savedSnapshot = "", touched = false;
 function markDirty() {
   if (!settings) return;
+  touched = true;
   document.querySelectorAll("#saved-list [data-saved]").forEach(savedHint);  // nombre de modèles à jour
   const dirty = JSON.stringify(collectSettings()) !== savedSnapshot;
   $("#savebar").classList.toggle("dirty", dirty);
@@ -1438,7 +1470,8 @@ function markDirty() {
   $("#discard").hidden = !dirty;
 }
 ["input", "change"].forEach((type) =>
-  document.querySelectorAll(".page:not(#tab-ads)").forEach((page) => page.addEventListener(type, () => setTimeout(markDirty))));
+  document.querySelectorAll(".page:not(#tab-ads)").forEach((page) =>
+    page.addEventListener(type, () => { touched = true; setTimeout(markDirty); })));
 window.addEventListener("beforeunload", (e) => { if ($("#savebar").classList.contains("dirty")) e.preventDefault(); });
 document.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key === "s" && !$("#savebar").hidden) { e.preventDefault(); $("#save").click(); }
@@ -1629,13 +1662,21 @@ $("#categories").addEventListener("click", (e) => { if (e.target.matches("[data-
 // ---------- Chargement / enregistrement ----------
 async function loadSettings() {
   $("#settings-error").hidden = true;
+  const waiting = settings ? [] : document.querySelectorAll(".page, #savebar");
+  waiting.forEach((el) => (el.inert = true));  // pages encore vides : ce qui y serait ajouté serait effacé
   try {
     settings = await api("/api/settings");
   } catch (e) {
     $("#settings-error").textContent = e.message;
     $("#settings-error").hidden = false;
     return;
+  } finally {
+    waiting.forEach((el) => (el.inert = false));
   }
+  showSettings();
+}
+
+function showSettings() {
   renderSites();
   renderCategories();
   renderWatchlist();
@@ -1882,10 +1923,11 @@ $("#qs-save").addEventListener("click", async () => {
   if (name === null) return;
   if (!settings) await loadSettings();
   if (!settings) return;
-  addSavedCard({ ...c, name: name.trim() || c.query, queries: [c.query],
+  const card = addSavedCard({ ...c, name: name.trim() || c.query, queries: [c.query],
     exclude: c.exclude.split(",").map((w) => w.trim()).filter(Boolean) });
-  $("#save").click();  // enregistre dans config.yaml
-  toast("☆ Recherche enregistrée (onglet Enregistrées)");
+  if (await saveSettings("☆ Recherche enregistrée (onglet Enregistrées)")) return;
+  card.remove();  // pas enregistrée : un nouvel essai ne doit pas la mettre en double
+  markDirty();
 });
 
 function renderWatchlist() {
@@ -1948,16 +1990,29 @@ function collectSettings() {
   };
 }
 
-$("#save").addEventListener("click", async () => {
+// Enregistre dans config.yaml ; `done` : ce qui est dit une fois que c'est fait. Renvoie faux en cas d'échec.
+async function saveSettings(done) {
   $("#save-status").textContent = "Enregistrement…";
   try {
-    await api("/api/settings", { method: "PUT", body: JSON.stringify(collectSettings()) });
-    await loadSettings();
-    toast("✅ Réglages enregistrés");
+    if (!settings) throw new Error("réglages non chargés, rien n'est enregistré");
+    const sent = JSON.stringify(collectSettings());
+    touched = false;
+    await api("/api/settings", { method: "PUT", body: sent });
+    settings = await api("/api/settings");
+    if (touched) {  // saisie continuée pendant l'enregistrement : gardée, et signalée comme non enregistrée
+      savedSnapshot = sent;
+      markDirty();
+    } else showSettings();
+    toast(done);
+    return true;
   } catch (e) {
     $("#save-status").textContent = "❌ " + e.message;
+    toast("❌ " + e.message);  // la barre « Enregistrer » n'est pas affichée dans tous les onglets
+    return false;
   }
-});
+}
+$("#save").addEventListener("click", () => saveSettings("✅ Réglages enregistrés"));
+
 // Estimation du coût IA par passage selon le modèle et le max d'annonces.
 const PER_AD_USD = { "claude-haiku-5-5": 0.0001, "claude-haiku-4-5": 0.001 };
 function updateCostEstimate() {
@@ -2005,7 +2060,7 @@ $("#reset-config").addEventListener("click", async () => {
 // ---------- Sauvegarde et restauration (.zip) ----------
 $("#backup-data").addEventListener("click", async () => {
   try {
-    const resp = await fetch("/api/backup");
+    const resp = await request("/api/backup");
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     const blob = await resp.blob();
     const match = (resp.headers.get("Content-Disposition") || "").match(/filename="?([^"]+)"?/i);
@@ -2029,7 +2084,7 @@ $("#restore-file").addEventListener("change", async (e) => {
   const form = new FormData();
   form.append("file", file);
   try {
-    const resp = await fetch("/api/restore", { method: "POST", body: form });
+    const resp = await request("/api/restore", { method: "POST", body: form });
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
     settings = null;
@@ -2114,7 +2169,7 @@ $("#check-panel").addEventListener("click", async (e) => {
   if (e.target.closest("[data-close-check]")) { $("#check-panel").hidden = true; return; }
   if (e.target.closest("[data-hide-gone]")) {
     const uids = JSON.parse($("#check-panel").dataset.gone || "[]");
-    await api("/api/ads/hide", { method: "POST", body: JSON.stringify({ uids }) }).catch((err) => toast(err.message));
+    if (!await attempt("/api/ads/hide", { method: "POST", body: JSON.stringify({ uids }) })) return;
     toast(`${uids.length} annonce(s) masquée(s)`);
     loadAds();
   }
@@ -2219,8 +2274,7 @@ $("#p-list").addEventListener("change", async (e) => {
 $("#p-list").addEventListener("click", async (e) => {
   const del = e.target.closest("[data-del]");
   if (!del || !confirm("Supprimer cet achat ?")) return;
-  await api(`/api/purchases/${del.dataset.del}`, { method: "DELETE" }).catch(() => null);
-  loadPurchases();
+  if (await attempt(`/api/purchases/${del.dataset.del}`, { method: "DELETE" })) loadPurchases();
 });
 $("#p-add").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -2334,8 +2388,7 @@ async function loadStatus() {
       const ok = confirm("Lever la pause maintenant ?\n\nRetenter juste après un blocage le prolonge souvent. "
         + "Faites-le seulement après avoir validé la vérification dans la fenêtre Chrome (headless: false).");
       if (!ok) return;
-      await api(`/api/sites/${encodeURIComponent(btn.dataset.unpauseSite)}/unpause`, { method: "POST" });
-      loadStatus();
+      if (await attempt(`/api/sites/${encodeURIComponent(btn.dataset.unpauseSite)}/unpause`, { method: "POST" })) loadStatus();
     });
   });
 
@@ -2479,7 +2532,7 @@ async function runLinkAnalysis(e) {
   $("#link-result").innerHTML = "";
   linkProgress(true);
   try {
-    const data = await api("/api/link-analysis", { method: "POST", body: JSON.stringify(payload) });
+    const data = await paidApi("/api/link-analysis", payload);
     linkHistory = [data.item, ...linkHistory.filter((r) => r.id !== data.item.id)];
     $("#link-result").innerHTML = linkReport(data.item);
     renderLinkHistory();
@@ -2510,7 +2563,7 @@ $("#tab-analyze").addEventListener("click", async (e) => {
     report.classList.toggle("collapsed");
     report.querySelector("[data-lr-toggle]").textContent = report.classList.contains("collapsed") ? "▾" : "▴";
   } else if (e.target.closest("[data-lr-forget]")) {
-    await api(`/api/link-analyses/${encodeURIComponent(report.dataset.rid)}`, { method: "DELETE" }).catch(() => null);
+    if (!await attempt(`/api/link-analyses/${encodeURIComponent(report.dataset.rid)}`, { method: "DELETE" })) return;
     linkHistory = linkHistory.filter((r) => r.id !== report.dataset.rid);
     report.remove();
     $("#link-history-title").hidden = !$("#link-history .link-report");

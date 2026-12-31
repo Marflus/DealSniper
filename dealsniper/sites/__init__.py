@@ -27,11 +27,14 @@ SITE_MODULES = {
 
 # Sites ignorés au dernier chargement : (nom, raison), affichés dans la progression.
 skipped: list[tuple[str, str]] = []
+_logged: dict[str, str] = {}  # raison déjà écrite dans le journal : l'interface relit l'état des sites sans arrêt
 
 
 def _skip(name: str, reason: str) -> None:
     skipped.append((name, reason))
-    log.warning("Site %s ignoré : %s.", name, reason)
+    if _logged.get(name) != reason:
+        _logged[name] = reason
+        log.warning("Site %s ignoré : %s.", name, reason)
 
 
 def _load_class(name: str) -> type[Site] | None:

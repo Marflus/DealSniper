@@ -38,6 +38,7 @@ from ..ranking import mark_copies, rank_item
 from ..sites.base import snapshot_path
 from ..utils.products import matches_query, query_words
 from ..utils.text import normalize
+from .once import once
 from .security import protect, ui_token
 
 log = logging.getLogger(__name__)
@@ -582,6 +583,7 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
         return jsonify(model=model, history=history, floor=floor)
 
     @app.post("/api/ads/<uid>/market-analysis")
+    @once
     def market_analysis(uid: str):
         """Analyse de marché approfondie d'une annonce (gros modèle + recherche web, à la demande)."""
         from ..deep import AnalysisFailed, analyze_market
@@ -623,6 +625,7 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
         return jsonify(ok=True)
 
     @app.post("/api/link-analysis")
+    @once
     def link_analysis():
         """Onglet Analyse : lien d'une annonce (Vinted, leboncoin…) → lecture de la page → bilan complet par
         Claude Opus 5.5 (prix réels sur le web, photos, risque d'arnaque, verdict). Infos saisies à la main
@@ -681,6 +684,7 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
         return jsonify(ok=True, item=with_verdict(record))
 
     @app.post("/api/ads/<uid>/questions")
+    @once
     def ad_questions(uid: str):
         """Questions au vendeur sur mesure (à la demande, après l'analyse approfondie)."""
         from ..deep import AnalysisFailed, seller_questions
