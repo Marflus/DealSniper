@@ -101,6 +101,16 @@ def test_main_interactions(server):
         page.click("#details [data-fav]")
         page.keyboard.press("Escape")
 
+        # Ce que l'IA a vu sur la photo est écrit dessous, en texte (jamais interprété comme du HTML).
+        page.evaluate("""() => {
+          allAds[0].analysis.photo = { objet: "catalogue", etat: "moyen", constat: "PC <b>allumé</b>",
+                                       alertes: ["Écran fissuré"] };
+          showDetails(allAds[0].uid);
+        }""")
+        seen = page.locator("#details .d-seen")
+        assert seen.inner_text().split("\n") == ["Vu par l'IA : PC <b>allumé</b> (image de catalogue)", "Écran fissuré"]
+        page.keyboard.press("Escape")
+
         # Achat ajouté à la main avec le temps passé, puis revendu : rentabilité horaire affichée.
         page.click(".tab[data-tab=purchases]")
         page.fill("#p-add [name=title]", "Test navigateur")

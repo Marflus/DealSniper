@@ -202,6 +202,8 @@ class Engine:
         dropped = []
         if self._details_after_scoring(site) and result.analyzed and not (self.stopping.is_set() or site.problem):
             dropped = await self._read_best_details(site, result, prints)
+        if not (self.stopping.is_set() or site.problem):  # un site qui vient de refuser l'accès est laissé tranquille
+            await self._look_at_photos(site, result.analyzed)
         sent = await self._notify(result.analyzed)
         await self.db.remember_many([*[(ad, "analyzed", ad.uid in sent, None, prints.get(ad.uid))
                                        for ad in result.analyzed], *dropped], self.criteria)
@@ -280,6 +282,22 @@ class Engine:
                 self.progress.add_cost(site.label, again.cost_usd)
             # analyzer.analyze remplit ad.analysis sur place ; une renotation échouée garde la première note
         return dropped
+
+    async def _look_at_photos(self, site: Site, analyzed: list[Ad]) -> None:
+        """L'IA regarde la photo des meilleures annonces juste avant les alertes : boîte vide, casse que le texte ne
+        dit pas… (photos.py). `max_photos` : combien par site et par passage (0 = aucune)."""
+        limit = int(self.config["analyzer"].get("max_photos") or 0)
+        ranked = [(ranking.rank_ad(ad, self.config), ad) for ad in analyzed if ad.image] if limit > 0 else []
+        worth = [(rank["order"], ad) for rank, ad in ranked if ad.watched or rank["verdict"] != ranking.PASS]
+        best = [ad for _, ad in sorted(worth, key=lambda row: -row[0])[:limit]]
+        if not best:
+            return
+        self.progress.update(site.label, f"coup d'œil à la photo des mieux notées ({len(best)})…")
+        async with self._ai_lock:
+            cost = await asyncio.to_thread(analyzer.look_at_photos, best, self.config, await self.budget_left(),
+                                           self.stopping.is_set)
+            await self.db.add_cost(cost)
+            self.progress.add_cost(site.label, cost)
 
     async def zone_problem(self, ad: Ad) -> str | None:
         """Zone éliminatoire (`filters.zone` : {near, km}) : annonce trop loin du centre choisi.

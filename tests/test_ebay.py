@@ -34,6 +34,16 @@ def test_filter_and_conversion():
     assert auction.price == 12.0 and auction.price_mode == "enchere"
 
 
+def test_the_large_photo_is_kept():
+    """La recherche eBay range la vignette (225 px) dans `image` et l'originale (1600 px) dans `thumbnailImages`."""
+    small, large = (f"https://i.ebayimg.com/images/g/abc/s-l{size}.jpg" for size in (225, 1600))
+    searched = {**ITEM, "image": {"imageUrl": small}, "thumbnailImages": [{"imageUrl": large}]}
+    assert ebay.item_to_ad(searched).image == "https://i.ebayimg.com/images/g/abc/s-l960.jpg"
+    assert ebay.item_to_ad({**ITEM, "image": {"imageUrl": small}}).image == small  # rien de plus grand : telle quelle
+    assert ebay.item_to_ad({**ITEM, "image": {"imageUrl": "https://img/photo.jpg"}}).image == "https://img/photo.jpg"
+    assert ebay.item_to_ad({**ITEM, "image": None}).image is None
+
+
 def test_site_two_steps(monkeypatch, config):
     monkeypatch.setenv("EBAY_CLIENT_ID", "id")
     monkeypatch.setenv("EBAY_CLIENT_SECRET", "secret")

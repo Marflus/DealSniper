@@ -106,13 +106,13 @@ def format_console(ad: Ad) -> str:
     return f"\n{s['title']}\n   Achat {s['buy']} · Revente {s['resale']} · Panne {s['fault']}\n   {s['url']}"
 
 
-def _digest_line(ad: Ad, html_mode: bool) -> str:
-    s = _summary(ad)
+def _digest_line(ad: Ad, html_mode: bool, config: dict[str, Any] | None = None) -> str:
+    s = _summary(ad, config)
+    told = f"   Achat {s['buy']} · Revente {s['resale']} · {s['fault']}" + (f" · ⚠️ {s['check']}" if s["check"] else "")
     if html_mode:
-        e = html.escape
-        return (f'• <a href="{e(s["url"], quote=True)}">{e(s["title"][:70])}</a>\n'
-                f"   Achat {e(s['buy'])} · Revente {e(s['resale'])} · {e(s['fault'])}")
-    return f"• [{s['title'][:70]}]({s['url']})\n   Achat {s['buy']} · Revente {s['resale']} · {s['fault']}"
+        return (f'• <a href="{html.escape(s["url"], quote=True)}">{html.escape(s["title"][:70])}</a>\n'
+                f"{html.escape(told)}")
+    return f"• [{s['title'][:70]}]({s['url']})\n{told}"
 
 
 def _chunks(header: str, lines: list[str], limit: int = MESSAGE_LIMIT) -> list[str]:
@@ -286,7 +286,8 @@ class Notifier:
     def send_digest(self, header: str, ads: list[Ad]) -> bool:
         """Un ou quelques messages regroupant plusieurs annonces (au lieu d'un message par annonce),
         puis, sur Telegram, les liens complets dans un message à part."""
-        ok = self.send_lines(header, [_digest_line(a, True) for a in ads], [_digest_line(a, False) for a in ads])
+        ok = self.send_lines(header, [_digest_line(a, True, self.config) for a in ads],
+                             [_digest_line(a, False, self.config) for a in ads])
         if ok and "telegram" in self.channels:
             self._telegram_links(ads)
         return ok

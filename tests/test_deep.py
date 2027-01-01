@@ -125,7 +125,7 @@ def test_photo_is_sent_and_its_report_kept(config, monkeypatch):
     """La photo de l'annonce part avec la demande (bloc image) ; le constat de l'IA est gardé et nettoyé."""
     import base64
 
-    from dealsniper.deep import photo_block
+    from dealsniper.photos import photo_block
 
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
     jpeg = b"\xff\xd8\xff\xe0" + b"0" * 100

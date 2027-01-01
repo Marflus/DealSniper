@@ -278,6 +278,7 @@ analyzer:
   deep_model: "claude-sonnet-5-5"  # bouton « Analyse approfondie » : modèle + recherche web (à la demande, ~qq centimes)
   # web_search_usd: 0.01           # prix d'une recherche web (facturée en plus des tokens), pour le coût affiché
   max_ads_per_run: null       # nombre maximum d'annonces envoyées à l'IA par passage et par site (null = pas de limite)
+  max_photos: 10              # photos des mieux notées regardées par l'IA juste avant l'alerte, par passage et par site
   market_min_margin: 15       # écarte SANS IA une annonce dont la marge maximale selon la cote est sous ce montant (€)
   max_tokens: 4096            # plafond de la réponse (le lot est coupé en deux s'il est atteint)
   max_daily_cost_usd: 1.5     # sécurité anti-facture : ~1 000 annonces/jour avec haiku-4-5 (null = aucun plafond)

@@ -8,7 +8,7 @@ Verdict, d'après le coût réel (port et frais compris) comparé à l'achat max
 10 €) :
 - à acheter  : au prix affiché, la marge visée est atteinte et rien d'inquiétant ;
 - à vérifier : le prix est bon, mais un point est à contrôler d'abord (panne inconnue, prix trop beau, valeur estimée
-  par l'IA seule et prix proche de l'achat max, enchère…) ;
+  par l'IA seule et prix proche de l'achat max, photo qui dément l'annonce, enchère…) ;
 - à négocier : jusqu'à 25 % trop cher, un prix à proposer est donné ;
 - à passer   : trop cher même en négociant, ou risque d'arnaque élevé d'après l'onglet Analyse.
 
@@ -33,6 +33,7 @@ from .filters import BRAND_SIGNAL, SHIP_UNKNOWN, catch_in_text
 from .market import guess_repair, is_working, stated_flaw
 from .models import SHIPPING_SITES, UNKNOWN_SHIPPING_SITES, Ad
 from .parts import configured, salvage
+from .photos import OTHER_OBJECT, photo_doubt
 from .prospect import (
     COPY_ALERT,
     FRAGILE,
@@ -413,7 +414,8 @@ def _trust(analysis: Mapping[str, Any], market: Mapping[str, Any], deep: Mapping
             checks.append("l'IA y voit un risque")
     # Description utile : la liste Vinted donne seulement « État : … | Marque : … | Taille : … »
     told = re.sub(r"(?:^|\|)\s*(?:marque|taille|modèle|modele|couleur)\s*:[^|]*", "", description, flags=re.IGNORECASE)
-    if analysis and len(told.strip()) < 15 and not deep:
+    shown = (analysis.get("photo") or {}).get("etat") in ("bon", "moyen")
+    if analysis and len(told.strip()) < 15 and not shown and not deep:
         points -= 3
         add(-4, "peu d'informations sur l'état")
     if WORN_RE.search(description) and analysis.get("type_affaire") != "reparation" and not deep:
@@ -450,13 +452,30 @@ def _risks(item: Mapping[str, Any], analysis: Mapping[str, Any], deep: Mapping[s
     elif scam == "moyen":
         points -= 4
         add(-5, "risque d'arnaque moyen")
-    photo = deep.get("photo") or {}
-    if photo.get("etat") == "mauvais":
-        points -= 6
-        add(-8, "photo : état mauvais")
-        checks.append("photo : état mauvais")
-    elif alerts := photo.get("alertes"):  # déjà comptées dans la revente vérifiée : à savoir, sans pénalité
-        add(-6, "photo : " + shorten(str(alerts[0]), 60, placeholder="…"))
+    return points + _photo(deep.get("photo"), analysis.get("photo"), works, add, checks)
+
+
+def _photo(checked: dict[str, Any] | None, glanced: dict[str, Any] | None, works: bool, add,
+           checks: list[str]) -> float:
+    """Ce que montre la photo : examinée par l'analyse approfondie, sinon regardée avant l'alerte (photos.py)."""
+    photo = checked or glanced or {}
+    points = 0.0
+    if doubt := photo_doubt(photo, broken=not works):
+        points -= 10 if doubt == OTHER_OBJECT else 6
+        add(-12 if doubt == OTHER_OBJECT else -8, doubt)
+        checks.insert(0, doubt)
+    elif alerts := photo.get("alertes"):
+        alert = shorten(str(alerts[0]), 50, placeholder="…")
+        alert = (alert[0].lower() + alert[1:] if alert[1:2].islower() else alert) + " (photo)"
+        add(-6, alert)
+        if not checked:  # l'analyse approfondie en a déjà tenu compte dans la revente : à savoir, sans pénalité
+            points -= 3
+            checks.append(alert)
+    if photo.get("objet") == "catalogue":
+        add(-4, "photo de catalogue")
+    elif photo.get("allume"):
+        points += 2
+        add(4, "allumé sur la photo")
     return points
 
 

@@ -26,6 +26,10 @@ les décisions en attente et les limites à respecter. Pour le détail technique
 - IA : notation rapide par lots (Claude Haiku 5.5) ; **analyse approfondie** à la demande (Claude Sonnet 5.5 + recherche
   web + photo) ; **onglet Analyse** pour un lien collé (Claude Opus 5.5, `link_reader.py` puis `deep.analyze_link`,
   historique dans `data/link_analyses.json`).
+- **Photo avant l'alerte** (`photos.py`, `analyzer.look_at_photos`, réglage `analyzer.max_photos`) : Haiku regarde la photo
+  des mieux classées, une image chacune, aucune page de plus chez le site. Un doute net (autre objet, très abîmé sans que
+  le texte le dise) plafonne la note à 6 et donne « à vérifier » ; il ne change **jamais** le prix estimé, car un reflet
+  pris pour une fissure ferait disparaître une bonne affaire. Jamais essayé avec de vraies photos : à surveiller.
 - **Argent** : une seule règle, dans `costs.py`, utilisée partout. Coût réel = prix + port + frais du site ; marge visée
   30 % de la revente, au moins 10 € (choix de Marius) ; achat max = revente − 10 % − pièce − marge visée. Coût / achat
   max ≤ 1 : acheter ; ≤ 1,25 : négocier ; au-delà : passer. Ne jamais recalculer ces seuils ailleurs.

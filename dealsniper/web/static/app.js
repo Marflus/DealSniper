@@ -709,6 +709,7 @@ function showDetails(uid) {
       <aside class="d-side">
         ${ad.image ? `<img class="d-photo" src="${esc(ad.image)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">`
           : '<div class="d-photo empty">Sans photo</div>'}
+        ${ad.market_deep?.photo ? "" : glance(a.photo)}
         <div class="d-tiles">
           ${tile("Achat", buy.total, "", ad.price_mode === "enchere" ? "enchère en cours" : buy.detail || "prix affiché")}
           ${tile("Achat max", ad.rank?.offer ? euros(ad.rank.offer) : "—", "", ad.rank?.offer !== ad.rank?.limit && ad.rank?.offer ? `au vendeur, soit ${euros(ad.rank.limit)} en tout` : "prix à ne pas dépasser")}
@@ -849,6 +850,14 @@ async function negotiateAd(uid) {
 }
 
 const copyNegotiation = (btn) => copyAndTell(btn.closest(".nego-box").querySelector("[data-nego-text]").value.trim(), "Message copié");
+
+// Légende de la photo : ce que l'IA y a vu avant l'alerte (l'analyse approfondie a son propre encadré, plus complet).
+function glance(seen) {
+  const alerts = seen?.alertes || [];
+  if (!seen?.constat && !alerts.length) return "";
+  return `<p class="d-seen">Vu par l'IA : ${esc(seen.constat)}${seen.objet === "catalogue" ? " (image de catalogue)" : ""}${
+    alerts.length ? ` <b>${alerts.map(esc).join(" · ")}</b>` : ""}</p>`;
+}
 
 // Constat de l'IA sur la photo de l'annonce (état visible, défauts, cohérence avec le titre).
 const PHOTO_STATE = { bon: ["good", "bon état visible"], moyen: ["mid", "état moyen"], mauvais: ["low", "mauvais état"],
@@ -1789,6 +1798,7 @@ function showSettings() {
   $("#a-batch").value = a.batch_size ?? 20;
   $("#a-desc").value = a.max_description_chars ?? 400;
   $("#a-maxads").value = a.max_ads_per_run ?? "";
+  $("#a-photos").value = a.max_photos ?? 10;
   updateCostEstimate();
   $("#s-retention").value = (settings.storage || {}).seen_retention_days ?? 90;
   $("#s-pause").value = (settings.network || {}).access_denied_pause_hours ?? 6;
@@ -2067,6 +2077,7 @@ function collectSettings() {
                 min_sale: $("#n-sale").value },
     analyzer: { enabled: $("#a-enabled").checked, model: document.querySelector("[name=a-model]:checked")?.value,
                 max_daily_cost_usd: $("#a-cap").value, max_ads_per_run: $("#a-maxads").value,
+                max_photos: $("#a-photos").value || 0,
                 batch_size: $("#a-batch").value, max_description_chars: $("#a-desc").value },
     storage: { seen_retention_days: $("#s-retention").value },
     network: { access_denied_pause_hours: $("#s-pause").value },

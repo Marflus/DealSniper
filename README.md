@@ -267,7 +267,7 @@ Tout se règle depuis l'interface ; `config.yaml` reste lisible et commenté si 
 | `sites` | un bloc par site : activé, rythme en surveillance continue, recherches propres, `fetch_details` |
 | `categories` | mots-clés, budget maximum, exclusions et signaux par famille d'objets |
 | `filters`, `location` | mots interdits, marques recherchées (`desirable_brands`), vendu / réservé, acheteurs, prix minimum, France uniquement, `home` (votre code postal) |
-| `analyzer` | `enabled` (IA ou mode sans IA), modèle de notation, modèle de l'analyse approfondie (`deep_model`), plafond quotidien, max d'annonces analysées par passage (`max_ads_per_run`), prudence (`resale_haircut`, `auto_calibrate`), seuil de la cote (`market_min_margin`), prix d'une recherche web (`web_search_usd`, 0,01 $) |
+| `analyzer` | `enabled` (IA ou mode sans IA), modèle de notation, modèle de l'analyse approfondie (`deep_model`), plafond quotidien, max d'annonces analysées par passage (`max_ads_per_run`), photos regardées par passage (`max_photos`), prudence (`resale_haircut`, `auto_calibrate`), seuil de la cote (`market_min_margin`), prix d'une recherche web (`web_search_usd`, 0,01 $) |
 | `watchlist` | veille : modèles précis repérés en priorité (notifiés d'office) |
 | `fees` | frais ajoutés au prix par chaque site à l'achat (`percent`, `fixed`) et port habituel s'il n'est pas affiché (`shipping`) : Vinted 5 % + 0,70 € + ≈ 5 € de port ; leboncoin livré, estimation. Ils comptent dans le coût réel et la marge |
 | `notifier` | seuil de notification, seuil du message immédiat (`instant_min_score`), récap « à vérifier », rappel de fin d'enchère (`auction_reminder_minutes`) |
@@ -301,12 +301,16 @@ Tout se règle depuis l'interface ; `config.yaml` reste lisible et commenté si 
    frais). Une annonce que l'IA n'arrive pas à noter (refus, réponse illisible)
    est réessayée, puis abandonnée au 3e échec pour ne pas la repayer à chaque passage ;
 7. **classement** (gratuit) : indice, verdict et prix à proposer ;
-8. **notification** des meilleures annonces, dans le même ordre.
+8. **coup d'œil à la photo** des 10 mieux classées de chaque site (réglable, 0 = aucune) : boîte vide, autre objet que
+   l'annonce, casse que le texte ne dit pas… L'annonce passe alors « à vérifier », avec la raison ; son prix estimé, lui,
+   ne change pas. Ce que l'IA a vu est écrit sous la photo, dans la fiche ;
+9. **notification** des meilleures annonces, dans le même ordre.
 
 Les annonces déjà vues dont le prix baisse sont signalées (« ⬇ Baisses de prix ») avec leur marge et leur note
 recalculées au nouveau prix, sans nouvel appel à l'IA.
 
-**Coût IA** : environ 0,0001 $ par annonce notée avec Claude Haiku 5.5 (modèle par défaut, réflexion désactivée).
+**Coût IA** : environ 0,0001 $ par annonce notée avec Claude Haiku 5.5 (modèle par défaut, réflexion désactivée), et
+0,0003 $ par photo regardée.
 La cote du marché évite en plus d'envoyer à l'IA les annonces sans marge possible. Un plafond quotidien (1 $ par
 défaut) bloque toute surprise : une fois atteint, les annonces attendent le lendemain. L'analyse approfondie
 (à la demande) coûte ses tokens plus 0,01 $ par recherche web (5 au maximum) ; le bouton affiche la moyenne de
@@ -338,6 +342,7 @@ DealSniper/
 │   ├── progress.py             lignes de progression (terminal + interface)
 │   ├── filters.py              filtre gratuit
 │   ├── analyzer.py             notation par Claude (lots, schéma JSON, coût, garde-fous)
+│   ├── photos.py               photo d'une annonce : envoi à l'IA, ce que son constat change
 │   ├── costs.py                la règle d'argent : coût réel, marge visée, achat max, prix à proposer
 │   ├── ranking.py              classement : indice sur 100, verdict, raisons, annonces identiques
 │   ├── prospect.py             bénéfice espéré : estimation prudente, réparation ratée, arnaque, trajet

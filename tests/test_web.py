@@ -262,12 +262,13 @@ def test_site_unpause(client):
     assert lbc["paused_until"] is None
 
 
-def test_max_ads_per_run_saved(client):
+def test_ai_limits_are_saved(client):
     c, path = client
     settings = c.get("/api/settings").get_json()
-    settings["analyzer"]["max_ads_per_run"] = "25"
+    settings["analyzer"].update(max_ads_per_run="25", max_photos="0")
     assert c.put("/api/settings", json=settings).get_json() == {"ok": True}
-    assert load_config(path)["analyzer"]["max_ads_per_run"] == 25
+    saved = load_config(path)["analyzer"]
+    assert (saved["max_ads_per_run"], saved["max_photos"]) == (25, 0)  # 0 : aucune photo regardée
 
 
 def test_search_now_validates_and_starts(client, monkeypatch):

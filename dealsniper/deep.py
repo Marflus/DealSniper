@@ -8,7 +8,6 @@ les annonces qui vous intéressent vraiment.
 
 from __future__ import annotations
 
-import base64
 import logging
 import re
 from typing import Any
@@ -19,6 +18,7 @@ from .costs import cap_score, cost_of, max_buy, net_margin, offer_for, price_rat
 from .market import guess_repair, stated_flaw
 from .models import Ad
 from .parts import memory_prices, part_prices, repair_cost, stated_fault
+from .photos import photo_block, photo_report
 from .utils.text import normalize
 
 log = logging.getLogger(__name__)
@@ -119,59 +119,6 @@ def _describe(ad: Ad, config: dict[str, Any] | None = None) -> str:
     if ad.description:
         parts.append(f"Description : {ad.description[:400]}")
     return "\n".join(parts)
-
-
-PHOTO_MAX_BYTES = 4_500_000  # l'API accepte 5 Mo par image
-_IMAGE_TYPES = ((b"\xff\xd8\xff", "image/jpeg"), (b"\x89PNG", "image/png"), (b"GIF8", "image/gif"))
-
-
-def _image_type(data: bytes) -> str | None:
-    """Type réel d'une image d'après ses premiers octets (l'en-tête HTTP ment parfois)."""
-    for magic, kind in _IMAGE_TYPES:
-        if data.startswith(magic):
-            return kind
-    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
-        return "image/webp"
-    return None
-
-
-def photo_block(url: str | None, fetch: Any = None) -> dict[str, Any] | None:
-    """Photo de l'annonce prête à envoyer à l'IA (bloc image), ou None si absente / illisible / trop lourde.
-    Téléchargée ici (une requête) plutôt que par l'API : certains sites refusent les robots d'Anthropic."""
-    if not url or not str(url).startswith(("http://", "https://")):
-        return None
-    try:
-        if fetch is None:
-            import httpx
-
-            resp = httpx.get(url, timeout=10, follow_redirects=True,
-                             headers={"User-Agent": "DealSniper/3.0 (analyse de la photo, usage personnel)"})
-            if resp.status_code != 200:
-                return None
-            data = resp.content
-        else:
-            data = fetch(url)
-    except Exception as exc:  # réseau, délai… : l'analyse se fait sans la photo
-        log.info("Photo non récupérée (%s) : analyse sans photo", exc)
-        return None
-    kind = _image_type(data or b"")
-    if not kind or len(data) > PHOTO_MAX_BYTES:
-        return None
-    return {"type": "image", "source": {"type": "base64", "media_type": kind,
-                                       "data": base64.standard_b64encode(data).decode("ascii")}}
-
-
-PHOTO_STATES = ("bon", "moyen", "mauvais", "inconnu")
-
-
-def _photo(raw: Any) -> dict[str, Any] | None:
-    """Constat de l'IA sur la photo, nettoyé (None si elle n'en a pas donné)."""
-    if not isinstance(raw, dict):
-        return None
-    state = str(raw.get("etat", "")).strip().lower()
-    alerts = [str(a).strip()[:140] for a in (raw.get("alertes") or []) if str(a).strip()][:4]
-    return {"etat": state if state in PHOTO_STATES else "inconnu",
-            "constat": str(raw.get("constat") or "").strip()[:320], "alertes": alerts}
 
 
 def _clamp(value: Any) -> float | None:
@@ -292,7 +239,7 @@ def sanitize(raw: dict[str, Any], ad: Ad, config: dict[str, Any] | None = None) 
         "offre_max": offer,       # … soit ce prix d'article à proposer au vendeur
         "marge_visee": target_profit(typical),
         "message_negociation": message,
-        "photo": _photo(raw.get("photo")),
+        "photo": photo_report(raw.get("photo")),
     }
 
 

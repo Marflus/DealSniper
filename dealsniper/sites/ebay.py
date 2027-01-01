@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import re
 import time
 from datetime import UTC, datetime
 from typing import Any
@@ -56,9 +57,19 @@ def _place(location: dict[str, Any]) -> str | None:
     return " ".join(p for p in (location.get("city"), location.get("postalCode")) if p) or None
 
 
+_SIZE_RE = re.compile(r"(?<=/s-l)\d+(?=\.\w+$)")  # « …/s-l225.jpg » : plus grand côté, en pixels
+
+
 def _image(item: dict[str, Any]) -> str | None:
+    """La plus grande photo donnée, ramenée à 960 px. La recherche eBay range la vignette de 225 px dans `image` et
+    l'originale dans `thumbnailImages` : la première était floue sur les cartes, et illisible pour l'IA."""
     images = [item.get("image") or {}, *(item.get("thumbnailImages") or [])]
-    return next((i["imageUrl"] for i in images if i.get("imageUrl")), None)
+    urls = [str(image["imageUrl"]) for image in images if image.get("imageUrl")]
+
+    def size(url: str) -> int:
+        return int(found.group()) if (found := _SIZE_RE.search(url)) else 0
+
+    return _SIZE_RE.sub(lambda m: str(min(int(m.group()), 960)), max(urls, key=size)) if urls else None
 
 
 def is_available(item: dict[str, Any]) -> bool:

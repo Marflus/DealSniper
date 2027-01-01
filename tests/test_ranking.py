@@ -100,7 +100,7 @@ def test_photo_alert_is_shown_without_changing_the_verdict():
     """La revente vérifiée tient déjà compte de la photo : le défaut est signalé, l'annonce reste à acheter."""
     deep = {"confiance": "élevée", "photo": {"etat": "moyen", "alertes": ["rayure visible sur le capot"]}}
     result = rank(price=80, market_deep=deep)
-    assert result["verdict"] == "acheter" and result["minus"] == ["photo : rayure visible sur le capot"]
+    assert result["verdict"] == "acheter" and result["minus"] == ["rayure visible sur le capot (photo)"]
 
 
 def test_probable_scam_is_to_avoid_even_at_a_great_price():

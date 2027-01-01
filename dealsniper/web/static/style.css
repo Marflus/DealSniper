@@ -634,6 +634,7 @@ dialog.details .close:hover { background: var(--soft); }
 .d-side { display: grid; gap: 12px; position: sticky; top: 0; }
 .d-side .d-photo { width: 100%; height: 210px; margin: 0; object-fit: contain; }
 .d-photo.empty { display: grid; place-items: center; padding: 0; font-size: 13px; color: var(--muted); height: 140px; border-radius: 12px; background: var(--soft); }
+.d-seen { margin: 0; font-size: 12.5px; line-height: 1.4; color: var(--muted); } .d-seen b { display: block; color: var(--mid); }
 .d-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .d-tile { padding: 10px 12px; border-radius: 12px; background: var(--soft); border: 1px solid var(--line); display: grid; gap: 2px; }
 .d-tile span { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
@@ -677,7 +678,7 @@ dialog.details .close:hover { background: var(--soft); }
   .d-layout, .deep-grid { grid-template-columns: minmax(0, 1fr); }
   .d-layout { gap: 12px; }
   .d-side, .d-main { display: contents; }  /* une colonne : photo, verdict, puis chiffres et boutons */
-  .d-layout .d-photo { order: -2; } .d-layout .verdict, .d-layout .reason { order: -1; }
+  .d-layout .d-photo, .d-layout .d-seen { order: -2; } .d-layout .verdict, .d-layout .reason { order: -1; }
   .deep-cta ul { grid-template-columns: 1fr; }
 }
 
