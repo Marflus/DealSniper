@@ -22,8 +22,33 @@ Match = re.Match[str]
 Rule = tuple[re.Pattern[str], Callable[[Match, str], str | None]]
 
 _PC_WORDS = re.compile(r"\b(?:pc|portable|laptop|ordinateur|ordi|notebook|core|i[3579]|ryzen|ssd|windows|ddr[345])\b")
-_BUILD_WORDS = re.compile(r"\b(?:pc|portable|laptop|ordinateur|ordi|tour|config|setup|i[3579]|ryzen|legion|omen|"
-                          r"nitro|predator|katana|strix|tuf|raider|alienware|station)\b")
+# PC de jeu que leur titre ne nomme pas autrement : « HP Victus 16 RTX 3050 », « MSI GF63 GTX 1650 ».
+GAMING_LAPTOPS = (
+    r"omen (?:x )?1[4-7]\w*|victus(?! (?:15l|desktop|tour))|loq|zephyrus|rog flow|"
+    r"(?:rog )?strix (?:g(?:1[57]|[57]\d\d)\w*|scar)|rog g(?:l?[57]\d\d?|1[4-8])\w*|"
+    r"tuf (?:gaming |dash )*(?:[af]1[4-8]|fx\d{3})\w*|fx[57]\d\d\w*|legion (?:[579]i?|y\d*|slim|pro)|"
+    r"nitro (?:[5v]|1[4-8]|v ?1\d|an ?\d\w*)|helios|triton|katana|cyborg|bravo|stealth|raider|crosshair|"
+    r"(?:vector|pulse|sword|delta|alpha|summit) (?:1[4-8]|g[lp]\d\d)|g[eflpsv]\d\d\w{0,3}|gt[6-8]\d(?!0)\w{0,3}|"
+    r"dell g[357]|g[357] 1[57]|g1[4-8]|alienware (?:[mx] ?)?1[1-8]\w*|(?:aorus|aero) 1[4-7]\w*|gigabyte [ag][5-7]|"
+    r"erazer (?!engineer|bandit|hunter|recon)|blade (?:1[4-8]|stealth)|ideapad gaming|"
+    r"pavilion gaming(?! (?:desktop|tg|tp|tour))|xmg|clevo")
+GAMING_TOWERS = (
+    r"omen (?:[2-4][05]l|obelisk|8\d0|desktop)|victus (?:15l|desktop|tour)|legion t(?:ower|\d)|"
+    r"pavilion gaming (?:desktop|tg\d*|tp\d*|tour)|predator (?:orion|g\d)|orion \d000|nitro n?[56]0|trident|infinite|"
+    r"aegis|codex|nightblade|aurora|erazer (?:engineer|bandit|hunter|recon)|"
+    r"rog (?:strix )?g(?:[at][123]5|10|20|21|35)\w*")
+_BUILD_WORDS = re.compile(
+    rf"\b(?:{GAMING_LAPTOPS}|{GAMING_TOWERS}|pcs?|portables?|laptops?|ordinateurs?|ordi|unites? centrales?|tours?|"
+    r"config\w*|setup|station|i[3579]|ryzen|omen|legion|predator|alienware|erazer|(?<!sapphire )nitro)\b")
+# « GTX 1070 retirée de mon PC gamer », « RX 580 pour PC fixe » : le PC cité n'est pas à vendre.
+_NOT_THE_BUILD = re.compile(
+    r"\b(?:pour|compatible|issue?|retiree?|demontee?|provenant|provient|sortie?|recuperee?|venant|ex|ancienne) "
+    r"(?:(?:avec|de|d|du|mon|un|une|ma|tout|tous|ancien|ancienne) )*(?:pcs?|ordinateurs?|ordi|tours?|config\w*|setup)\b"
+    r"(?: (?:gamer|gaming|fixe|portable|bureau))*")
+_CARD_WORDS = re.compile(r"\b(?:cartes? (?:graphiques?|videos?)|gpu)\b")
+# Gammes de cartes autant que de PC : « Asus ROG Strix RTX 3070 » ; la mémoire de la carte, ou « OC », les départage.
+_CARD_OR_BUILD = re.compile(r"\b(?:strix|tuf|aorus)\b")
+_CARD_DETAIL = re.compile(r"\b(?:oc|gddr\w*|o?(?:[468]|1[012]|24) ?g[bo]?)\b(?! ?(?:ram|ddr|ssd))")
 # Numéros de ThinkPad connus : « Lenovo L340 » est un IdeaPad, « Lenovo T480 » un ThinkPad.
 _THINKPADS = {
     "t": "400 410 420 430 431 440 450 460 470 480 490 495 500 510 520 530 540 550 560 570 580 590 14 15 16",
@@ -330,8 +355,11 @@ def _quest(m: Match, text: str) -> str | None:
 
 
 def _gpu(m: Match, text: str) -> str | None:
-    if _BUILD_WORDS.search(text):
+    card, build = _CARD_WORDS.search(text), _BUILD_WORDS.search(_NOT_THE_BUILD.sub(" ", text))
+    if build and not (card and card.start() < build.start()):
         return None  # « PC gamer RTX 3070 » : le prix du PC, pas de la carte
+    if not card and _CARD_OR_BUILD.search(text) and not _CARD_DETAIL.search(text):
+        return None
     variant = re.sub(r" +", " ", (m.group(3) or "").strip())
     return f"{m.group(1)} {m.group(2)}{' ' + variant if variant else ''}"
 
@@ -688,8 +716,14 @@ def search_targets(query: str, title: str, model: str | None = None) -> bool:
                for words, wanted in _query(query))
 
 
-_LOT_RE = re.compile(r"\blot (?:de |d')?(\d{1,2})\b(?! ?(?:go|gb|to|cm|mm|pouces|w|v|ah)\b)|^(\d{1,2}) ?x (?=[a-z])|"
-                     r"\bx ?(\d{1,2})$")
+_IN_LETTERS = {"deux": 2, "trois": 3, "quatre": 4, "cinq": 5, "dix": 10}
+_NUMBER = rf"(\d{{1,2}}|{'|'.join(_IN_LETTERS)})"
+# « Lot de 3 ThinkPad », « 2x ThinkPad », « 2 écrans Dell » (au pluriel : « 5 Galaxy » ne veut rien dire), « … x2 »
+_LOT_RE = re.compile(
+    rf"\blot (?:de |d')?{_NUMBER}\b(?! ?(?:go|gb|to|cm|mm|pouces|w|v|ah)\b)|^(\d{{1,2}}) ?x (?=[a-z])|"
+    rf"^{_NUMBER} (?=(?:ecrans|moniteurs|televiseurs|televisions|teles|ordinateurs|pcs|(?:mini )?pc (?:portable|fixe)s|"
+    r"laptops|consoles|telephones|smartphones|tablettes|iphones?|ipads?|macbooks?|thinkpads?|aspirateurs|enceintes)\b)|"
+    r"\bx ?(\d{1,2})$")
 
 
 @lru_cache(maxsize=16384)
@@ -699,5 +733,6 @@ def quantity(title: str) -> int | None:
     text = re.split(r" \+ | avec | et ", flat(title))[0]  # « PS5 + lot de 5 jeux » : une seule console
     m = _LOT_RE.search(text)
     if m:
-        return max(1, int(next(g for g in m.groups() if g)))
+        number = next(g for g in m.groups() if g)
+        return _IN_LETTERS.get(number) or max(1, int(number))
     return None if re.search(r"^lot\b|\blot (?:de |d'|pc|ordinateurs?)", text) else 1

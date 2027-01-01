@@ -77,9 +77,12 @@ def test_a_watch_follows_the_model_whatever_the_title():
 
 
 def test_lots():
-    titles = ("Lot de 3 ThinkPad T480", "ThinkPad T480 x2", "ThinkPad T480", "PS5 + lot de 5 jeux")
-    assert [quantity(t) for t in titles] == [3, 2, 1, 1]
-    assert quantity("Lot ThinkPad HS") is None  # nombre inconnu : cote impossible à calculer
+    for title, number in {
+            "Lot de 3 ThinkPad T480": 3, "Lot de deux ThinkPad T480": 2, "ThinkPad T480 x2": 2, "2x ThinkPad T480": 2,
+            "2 écrans Dell 24 pouces": 2, "Deux PC portables HP i5": 2, "3 iPhone 11": 3, "Écran Dell 24 (lot de 2)": 2,
+            "ThinkPad T480": 1, "PS5 + lot de 5 jeux": 1, "2 manettes PS5": 1, "5 Galaxy": 1, "iPhone 11": 1,
+            "Lot ThinkPad HS": None, "Lot de PC portables": None}.items():  # None : nombre inconnu, cote impossible
+        assert quantity(title) == number, title
 
 
 def test_reference_uses_the_recognised_model():

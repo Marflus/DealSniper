@@ -28,6 +28,10 @@ def ad(title, price=60.0, description="", **extra):
     ("Precision T5810 Xeon 128 Go RAM SSD 512", 128, 512, "ssd"), ("Latitude 5490 16 Go 512", 16, 512, "ssd"),
     ("ThinkPad X1 Carbon Gen 4 256 Go", None, 256, "ssd"), ("Surface Pro 4 - 128 Go", None, 128, "ssd"),
     ("T480 4G LTE 8 Go", 8, None, ""), ("MacBook Pro 16 512 Go", None, 512, "ssd"),  # 16 pouces
+    ("PC gamer GTX 1060 16 Go RAM", 16, None, ""), ("PC Gamer RTX 3060 32 Go SSD 1 To", 32, 1000, "ssd"),
+    ("PC gamer RTX 3060 12 Go", None, None, ""), ("Asus TUF RTX 3050 4 Go 16 Go 512 Go", 16, 512, "ssd"),
+    ("PC gamer RTX 4060 Ti 16 Go, 32 Go RAM", 32, None, ""), ("PC RX 6800 XT 16 Go 32 Go", 32, None, ""),
+    ("Acer Nitro 5 GTX 1650 8 Go 512 Go SSD", 8, 512, "ssd"),  # la mémoire de la carte graphique n'est pas celle du PC
     ("T470 sans RAM ni SSD", None, None, ""),
 ])
 def test_configuration_is_read_in_the_ad(text, ram, disk, kind):
@@ -115,10 +119,10 @@ def test_free_mode_counts_the_part_and_the_configuration():
 
 
 def test_memory_of_a_dead_pc_is_worth_something():
-    assert salvage("ThinkPad T480 HS 32 Go 1 To SSD", "") == 220
-    assert salvage("ThinkPad T480 32 Go, SSD 1 To mort", "", "SSD mort") == 135  # la pièce en panne ne compte pas
-    assert salvage("ThinkPad X1 Carbon Gen 6 16 Go", "") == salvage("MacBook Air M1 16/512", "") == 0  # soudée
-    assert salvage("OptiPlex 3020 HS 500 Go", "") == 0  # sans doute un disque dur
+    assert salvage("ThinkPad T480 HS 32 Go 1 To SSD", "") == {"mémoire": 135, "disque": 85}
+    assert salvage("ThinkPad T480 32 Go, SSD 1 To mort", "", "SSD mort") == {"mémoire": 135}  # sans la pièce en panne
+    assert salvage("ThinkPad X1 Carbon Gen 6 16 Go", "") == salvage("MacBook Air M1 16/512", "") == {}  # soudée
+    assert salvage("OptiPlex 3020 HS 500 Go", "") == {}  # sans doute un disque dur
     market = {"model": "thinkpad t480", "median": 200, "count": 30}
     raw = {"type_affaire": "reparation", "score_rentabilite": 7, "facilite_reparation": 3, "facilite_vente": 7,
            "panne_probable": "inconnue", "cout_piece_estime": 40, "valeur_revente_estimee": 180,
@@ -128,5 +132,5 @@ def test_memory_of_a_dead_pc_is_worth_something():
         item.analysis = analyzer.make_realistic(raw, item)
     ranks = [rank_ad(item) for item in (plain, rich)]
     assert ranks[1]["expected"] > ranks[0]["expected"] + 30
-    assert "mémoire et disque : environ 220 € à eux seuls" in ranks[1]["plus"]
+    assert "mémoire, disque : environ 220 € à revendre à part" in ranks[1]["plus"]
     assert promise(rich) < promise(plain)  # … et lue en premier par l'IA

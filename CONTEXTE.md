@@ -41,10 +41,15 @@ les décisions en attente et les limites à respecter. Pour le détail technique
   changent pas (`costs.py`). Goûts : `tastes.py`, 8 points au plus, relatifs à la part d'annonces gardées d'habitude.
 - **Valeur d'un objet** : `catalog.py` reconnaît le modèle, `market.py` calcule la cote (avec le prix max des recherches :
   une médiane collée au plafond est « tronquée » et n'écarte rien). Moins de 20 annonces : cote complétée par le repère.
-  Modèle inconnu : comparaison aux annonces semblables de la même recherche (clé commençant par `~`), qui guide l'IA sans
-  jamais écarter. `reference.py` : repères par modèle du catalogue, relevés fin décembre 2026 (sources dans le fichier) ;
+  Modèle inconnu : comparaison à son genre, sinon aux annonces semblables de la même recherche (clé commençant par `~`),
+  qui guide l'IA sans jamais écarter. `reference.py` : repères par modèle du catalogue, relevés fin décembre 2026 ;
   `analyzer.reference_prices` de `config.yaml` passe avant, et les annonces déjà notées suivent les repères actuels à
   l'affichage (`analyzer.revalue`). L'IA ne décide seule que sans cote ni repère.
+- **Genres** (`kinds.py`) : une télé, un écran, un PC de jeu, un portable ou un mini PC courant vaut le prix de ses
+  caractéristiques (`tv 55 4k`, `pc portable rtx 3060`). Prix relevés le 1er janvier 2027, à revoir de temps en temps ; les
+  annonces vues les remplacent peu à peu (`market._kind_quote`), ramenées au même âge (télé) ou à la même configuration
+  (PC). Panne d'une télé : la dalle vaut la télé ; du son sans image, c'est le plus souvent le rétroéclairage
+  (`parts.stated_fault`). Essais : `tests/titres/genres.txt`.
 - **Reconnaître le modèle** : tout titre et tout mot tapé passe par `utils/text.tidy` (accents, casse, fautes de frappe de
   `utils/spelling.py`). Titre vague (« PC portable Lenovo ») : `described.model_of` lit la description, où seul un nom
   **présenté comme l'objet vendu** compte ; un titre précis a toujours raison. Une clé plus précise se complète **à la

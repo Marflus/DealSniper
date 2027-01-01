@@ -288,3 +288,12 @@ HP 840 G5 i5|elitebook 840 g5
 HP Z440 Xeon|hp z440
 Makita DHP 484 nue|makita dhp484
 Dewalt DCD796 + batterie 5Ah|dewalt dcd796 + batterie
+# --- carte graphique seule, ou PC qui la contient
+HP Victus 16 RTX 3050|-
+HP Omen 30L RTX 3080|-
+Dell G15 RTX 3050|-
+Asus ROG Strix RTX 3070|-
+Asus ROG Strix RTX 3070 OC 8Go|rtx 3070
+Carte graphique GTX 1660 Super pour PC gamer|gtx 1660 super
+GTX 1070 retirée de mon PC gamer|gtx 1070
+Sapphire Nitro+ RX 580 8 Go|rx 580

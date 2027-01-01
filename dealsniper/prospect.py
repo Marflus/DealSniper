@@ -28,7 +28,7 @@ from .utils.text import normalize
 # Part de l'estimation gardée dans la valeur prudente, selon d'où elle vient (le reste : déduit du prix demandé).
 DEEP_TRUST = {"élevée": 0.95, "moyenne": 0.85}  # prix vérifiés sur le web par l'analyse approfondie
 QUOTE_TRUST, REFERENCE_TRUST = 0.90, 0.85       # cote de nombreuses annonces ; prix de référence
-FEW_ADS_TRUST, SIMILAR_TRUST = 0.75, 0.65       # quelques annonces du modèle ; annonces semblables
+FEW_ADS_TRUST, SIMILAR_TRUST = 0.75, 0.65       # quelques annonces du modèle ; même genre, annonces semblables
 AI_TRUST = 0.50                                 # aucun prix réel : l'IA seule
 SOLID = 8       # nombre d'annonces à partir duquel une cote est solide
 FRAGILE = 0.70  # en dessous, la valeur est à confirmer quand le prix frôle l'achat max
@@ -71,7 +71,7 @@ def curve(points: Sequence[tuple[float, float]], x: float) -> float:
 
 
 def trust_of(market: Mapping[str, Any], deep: Mapping[str, Any], reference: Any = None) -> float:
-    """Confiance dans la revente typique : prix vérifiés > vraie cote > repère > annonces semblables > IA seule."""
+    """Confiance dans la revente typique : prix vérifiés > vraie cote > repère > genre, annonces semblables > IA."""
     if deep.get("revente_typique") or deep.get("revente_basse"):
         return DEEP_TRUST.get(str(deep.get("confiance")), SIMILAR_TRUST)
     if market.get("high"):
@@ -116,8 +116,8 @@ def prospect(title: str, price: float, cost: float, typical: float, piece: float
     """Bénéfice espéré d'une annonce affichée `price` € (`cost` tout compris) et estimée `typical` €.
 
     `limit` : achat max, utile pour une enchère ; `suspect` : un prix très bas doit-il inquiéter (pas pour une
-    pièce) ? ; `trip` : coût du déplacement quand il faut aller chercher l'objet ; `spare` : ce que valent, vendus
-    seuls, la mémoire et le disque d'un PC en panne (parts.salvage)."""
+    pièce) ? ; `trip` : coût du déplacement quand il faut aller chercher l'objet ; `spare` : ce que valent, vendues
+    seules, les pièces d'un PC en panne (parts.salvage)."""
     odds = repair_odds(analysis)
     works = odds == 1.0
     asked = cost / ASKED if works else (cost + piece) / ASKED_BROKEN

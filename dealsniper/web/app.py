@@ -35,7 +35,8 @@ from ..costs import cost_of, offer_for
 from ..db import Database
 from ..described import told_model
 from ..geo import Geo
-from ..market import monthly_quotes, quote_key
+from ..kinds import label_of
+from ..market import free_estimate, monthly_quotes, quote_key, unit_price, usual_quote
 from ..ranking import BARGAIN, BUY, mark_copies, rank_item
 from ..sites.base import snapshot_path
 from ..utils.products import matches_query, query_words
@@ -366,6 +367,12 @@ def _realistic(items: list[dict]) -> dict[str, Any] | None:
         total = cost.total if cost else None
         if cost:
             item["cost"] = cost.as_dict()
+        # Annonce vue avant que son genre soit reconnu (« HP Victus RTX 3050 » avait la cote de la carte graphique)
+        quote = usual_quote(str(item.get("title") or ""), str(item.get("description") or ""))
+        if quote and (item.get("market") or {}).get("model") != quote.model:
+            item["market"] = quote.as_dict()
+            if (item.get("analysis") or {}).get("sans_ia"):
+                item["analysis"] = free_estimate(Ad.from_dict(item), quote, haircut, config)
         analysis, mode = item.get("analysis"), item.get("price_mode") or "fixe"
         if analysis and analysis.get("realiste"):
             analysis = reprice(revalue(analysis, item, config), total, mode)
@@ -516,8 +523,8 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
         title = str(ad.get("title") or "")
         if quantity(title) != 1:
             return None
-        return (ad.get("market") or {}).get("model") or \
-            quote_key(title, current_config(), description=str(ad.get("description") or ""))
+        return quote_key(title, current_config(), description=str(ad.get("description") or "")) \
+            or (ad.get("market") or {}).get("model")
 
     @app.get("/")
     def index():
@@ -605,7 +612,7 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
             ad = db.ad_data(uid)
             model = price_key(ad) if ad else None
             history, floor = monthly_quotes(db.price_history(model) if model else [])
-        return jsonify(model=model, history=history, floor=floor)
+        return jsonify(model=model, label=label_of(model or ""), history=history, floor=floor)
 
     @app.post("/api/ads/<uid>/market-analysis")
     @once
@@ -806,8 +813,11 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
         with database() as db:
             db.update_purchase(purchase_id, values)
             row = next((p for p in db.purchases() if p["id"] == purchase_id), None)
-            if row:
-                db.record_sale(purchase_id, row.get("model"), row.get("sold_price"))  # vraie vente → cote
+            if row:  # vraie vente → cote
+                model, sold = row.get("model"), row.get("sold_price")
+                if model and sold:
+                    sold = unit_price(str(row.get("title") or ""), "", model, float(sold))
+                db.record_sale(purchase_id, model, sold)
         return jsonify(ok=row is not None)
 
     @app.delete("/api/purchases/<int:purchase_id>")

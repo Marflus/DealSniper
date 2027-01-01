@@ -1,0 +1,345 @@
+# titre || description || genre attendu (kinds.py), « - » : aucun. Vérifié par test_kinds.py.
+# Une lecture fausse ? Ajouter ici l'annonce et le bon genre suffit à en faire un test.
+# --- télés
+TV Samsung 55 pouces 4K ||  || tv 55 4k
+TV Samsung 55 pouces ||  || tv 55
+Télé LG 43 pouces ||  || tv 43
+Téléviseur Philips 32 pouces ||  || tv 32
+Smart TV Samsung 55" 4K UHD ||  || tv 55 4k
+Télévision Samsung 138 cm ||  || tv 55
+TV LED Samsung UE55TU7025 ||  || tv 55 4k
+Samsung UE55NU7105 ||  || tv 55 4k
+Samsung QE55Q60R ||  || tv 55 qled
+Samsung QE55Q80A ||  || tv 55 qled
+Samsung QE65S90C ||  || tv 65 oled
+TV OLED LG 55 pouces C1 ||  || tv 55 oled
+LG OLED55C1 ||  || tv 55 oled
+LG OLED55CX6LA ||  || tv 55 oled
+LG OLED 65 C2 ||  || tv 65 oled
+TV LG 55UK6200 ||  || tv 55 4k
+LG 43LK5900 ||  || tv 43 hd
+TV LG 55NANO816PA ||  || tv 55 4k
+Philips 55PUS7504 ||  || tv 55 4k
+Philips Ambilight 43PUS6704 ||  || tv 43 4k
+TV philips 43PFS5525 ||  || tv 43 hd
+Philips 55OLED806 ||  || tv 55 oled
+Sony KD-55XH9005 ||  || tv 55 4k
+Sony Bravia KD55X8505B ||  || tv 55 4k
+Sony XR-55A80J ||  || tv 55 oled
+Sony KDL-40W605B ||  || tv 40 hd
+TV TCL 55C725 ||  || tv 55 qled
+TCL 55P615 ||  || tv 55 4k
+TV Hisense 55A6BG ||  || tv 55 4k
+TV Hisense 55U7QF ||  || tv 55 qled
+Panasonic TX-55GX700 ||  || tv 55 4k
+TV Panasonic TX-L42E5E ||  || tv 43 hd
+TV Samsung || Télé 55 pouces 4K achetée en 2021 || tv 55 4k
+TV samsung ne s'allume plus || modèle UE55KU6000 || tv 55 4k
+TV pas d'image || Samsung 50 pouces, il y a le son mais pas d'image || tv 50
+TV pas d'image ||  || -
+TV Samsung 55 pouces plus d'image ||  || tv 55
+TV LG OLED 55 trait vertical ||  || tv 55 oled
+Télé lg oled c1 55 pied inclus ||  || tv 55 oled
+TV philips 50 pouces dalle ok carte mère hs ||  || tv 50
+TV Samsung 55 pouces barre led hs ||  || tv 55
+Télévision Sony Bravia 43 sans pied ||  || tv 43
+TV Samsung télécommande perdue ||  || -
+TV LG sans pied ||  || -
+TV écran plat 80 cm ||  || tv 32
+TV écran plat LCD 107cm ||  || tv 43 hd
+Tv plasma panasonic 127 cm ||  || tv 50 hd
+Télé 4K 65 pouces TCL ||  || tv 65 4k
+TV QLED 75 pouces ||  || tv 75 qled
+TV Samsung The Frame 55 ||  || tv 55 qled
+TV OLED 42 pouces LG C2 ||  || tv 48 oled
+TV 24 pouces ||  || tv 24
+TV 22 pouces ||  || tv 24
+TV Samsung 19 pouces ||  || -
+2 TV Samsung 55 pouces ||  || tv 55
+TV Samsung 55 pouces + meuble TV ||  || tv 55
+TV 55 pouces avec support mural ||  || tv 55
+TV Samsung 55 pouces + barre de son ||  || tv 55
+Samsung 55 pouces ||  || tv 55
+Samsung || tv 55 pouces 4k achetée en 2021 || -
+TV LG 55 100hz ||  || tv 55
+Tv 100 euros samsung 40 ||  || tv 40
+Télé Samsung 40 ||  || tv 40
+Tv samsung 4k ||  || -
+TV Samsung Crystal UHD 50" ||  || tv 50 4k
+TV Samsung AU7000 50 pouces ||  || tv 50 4k
+TV Samsung incurvée 55 pouces ||  || tv 55
+Télé Xiaomi 32 pouces ||  || tv 32
+# pas des télés
+Support TV mural 55 pouces ||  || -
+Support mural TV ||  || -
+Meuble TV 140 cm ||  || -
+Banc TV 160 cm ||  || -
+Télécommande TV Samsung ||  || -
+Pied TV Samsung 55 pouces ||  || -
+Dalle TV Samsung 55 ||  || -
+Carte mère TV Samsung UE55 ||  || -
+Carte T-Con TV Samsung 55 ||  || -
+T-con Samsung UE55TU7025 ||  || -
+Carte alimentation TV LG 55 ||  || -
+Alimentation TV Samsung UE55NU7105 ||  || -
+Barre led TV Samsung 55 ||  || -
+Apple TV 4K 64 Go ||  || -
+Box Android TV 4K ||  || -
+Clé TV Xiaomi ||  || -
+Xiaomi Mi TV Stick 4K ||  || -
+Google Chromecast 4K TV ||  || -
+Décodeur TV Orange ||  || -
+Barre de son TV Samsung ||  || -
+Videoprojecteur TV 120 pouces ||  || -
+Casque TV sans fil ||  || -
+Casque sans fil TV Sennheiser ||  || -
+Antenne TV ||  || -
+Câble HDMI TV 4K ||  || -
+Enceinte TV ||  || -
+Téléviseur cathodique Sony Trinitron 55 cm ||  || -
+TV vintage ||  || -
+Chaise TV ||  || -
+Housse TV 55 pouces ||  || -
+Table TV 120 cm ||  || -
+Lecteur DVD TV ||  || -
+PC portable Lenovo 15 pouces TV ||  || -
+# --- écrans
+Ecran PC iiyama 24 pouces ||  || ecran 24
+Ecran gamer Asus 27 144hz pied cassé ||  || ecran 27 rapide
+Écran gamer 27 pouces ||  || ecran 27
+Moniteur gamer 144Hz MSI ||  || -
+Moniteur Dell U2415 sans support ||  || ecran 24
+Ecran Dell P2419H ||  || ecran 24
+Ecran dell || Ecran dell p2419h 24 pouces || ecran 24
+Ecran PC 27" QHD 165Hz ||  || ecran 27 qhd rapide
+Ecran LG 27GL850 ||  || ecran 27
+Ecran 27 pouces 4K ||  || ecran 27 4k
+Ecran ultrawide 34 pouces ||  || ecran 34 qhd
+Ecran Samsung incurvé 27 pouces ||  || ecran 27
+Ecran PC Samsung 22 pouces ||  || ecran 22
+Ecran 19 pouces ||  || -
+Samsung Odyssey G5 27 ||  || ecran 27
+Samsung odyssey g5 32 pouces 144hz 1440p ||  || ecran 32 qhd rapide
+Ecran pc 24 pouces full HD 75hz ||  || ecran 24
+Ecran AOC 24G2U ||  || ecran 24
+Ecran iiyama G-Master GB2760QSU ||  || ecran 27
+Ecran 28 pouces 4K Samsung ||  || ecran 27 4k
+# pas des écrans
+Support écran PC 2 bras ||  || -
+Ecran de projection 100 pouces ||  || -
+Ecran iPhone 11 ||  || -
+Ecran Samsung S21 ||  || -
+Ecran portable USB-C 15,6 pouces ||  || -
+Dalle ecran 15.6 ||  || -
+PC + écran 24 pouces ||  || -
+PC complet ecran 24 pouces ||  || -
+Lot 2 ecrans 24 pouces ||  || ecran 24
+2 écrans Dell 24 pouces ||  || ecran 24
+Bras écran 27 pouces ||  || -
+Ecran publicitaire 43 pouces ||  || -
+Ecran lenovo thinkpad T480 ||  || -
+iMac 27 pouces écran 5K ||  || -
+# --- PC de jeu
+PC portable gamer RTX 3060 ||  || pc portable rtx 3060
+PC gamer RTX 3060 ||  || pc fixe rtx 3060
+PC gamer 3060 ||  || pc fixe rtx 3060
+Tour PC gamer RTX 3070 ||  || pc fixe rtx 3070
+PC fixe gamer i5 GTX 1660 super ||  || pc fixe gtx 1660
+Asus TUF F15 RTX 3050 ||  || pc portable rtx 3050
+Asus ROG Strix G15 RTX 3060 ||  || pc portable rtx 3060
+Asus TUF Gaming A15 || Ryzen 7 4800H, GTX 1660 Ti, 16 Go || pc portable gtx 1660
+Lenovo Legion 5 Ryzen 7 RTX 3060 ||  || pc portable rtx 3060
+HP Omen 15 RTX 2060 ||  || pc portable rtx 2060
+HP Omen 2060 ||  || pc portable rtx 2060
+HP Victus 16 RTX 3050 ||  || pc portable rtx 3050
+Acer Nitro 5 GTX 1650 ||  || pc portable gtx 1650
+Acer Nitro 5 || i5 10300H GTX 1650 8 Go || pc portable gtx 1650
+MSI Katana GF66 RTX 3060 ||  || pc portable rtx 3060
+MSI GF63 Thin GTX 1650 ||  || pc portable gtx 1650
+PC portable MSI RTX 4060 ||  || pc portable rtx 4060
+Dell G15 RTX 3050 ||  || pc portable rtx 3050
+Pc portable gamer || Asus ROG Strix, RTX 3060, i7, 16 Go || pc portable rtx 3060
+PC gamer || RTX 3060, Ryzen 5 3600, 16 Go || pc fixe rtx 3060
+PC gamer || i7-11800H RTX 3060 portable 16 Go || pc portable rtx 3060
+PC Gamer i7 RTX3070 32Go ||  || pc fixe rtx 3070
+Ordinateur gamer RX 6600 ||  || pc fixe rx 6600
+PC gamer Ryzen 5 5600 RX 6650 XT ||  || pc fixe rx 6600
+PC gamer RTX 3060 Ti ||  || pc fixe rtx 3060
+PC Gamer i5 1060 6go ||  || pc fixe gtx 1060
+Unité centrale gamer GTX 1060 ||  || pc fixe gtx 1060
+Config gamer i5 12400F RTX 4060 ||  || pc fixe rtx 4060
+Tour pc gamer carte graphique gtx 1060 ||  || pc fixe gtx 1060
+PC gamer ne démarre plus || GTX 1070, i7 7700 || pc fixe gtx 1070
+PC gamer ||  || -
+PC gamer i5 16 Go ||  || -
+# pas des PC de jeu
+Carte graphique RTX 3060 ||  || -
+RTX 3060 Gigabyte ||  || -
+GTX 1060 6 Go MSI ||  || -
+Carte graphique GTX 1660 Super pour PC gamer ||  || -
+Boitier PC gamer ||  || -
+Clavier gamer PC ||  || -
+Souris gamer PC ||  || -
+Chaise gamer PC ||  || -
+Ventilateur PC gamer ||  || -
+Alimentation PC gamer 650W ||  || -
+Ecran PC gamer 24 pouces ||  || ecran 24
+Casque gamer PC ||  || -
+# --- PC portables courants
+PC portable Asus i5 11e génération ||  || pc portable i5 11
+Asus Vivobook 15 i3-1115G4 ||  || pc portable i3 11
+Asus Vivobook 15 charnière cassée ||  || -
+Lenovo IdeaPad 3 Ryzen 5 5500U ||  || pc portable ryzen 5 5
+Lenovo Ideapad 3 || i5-1135G7 8 Go 512 Go || pc portable i5 11
+Acer Aspire 5 i5 ||  || -
+Acer Aspire 5 i5-8250U ||  || pc portable i5 8
+HP Pavilion 15 i5 8th gen ||  || pc portable i5 8
+HP Pavilion 15 || i5-1035G1 || pc portable i5 10
+HP 15s i3-1005G1 ||  || pc portable i3 10
+Dell Inspiron 15 3511 i5 || i5-1135G7 || pc portable i5 11
+Dell Inspiron 3511 i5-1135G7 ||  || pc portable i5 11
+PC portable HP Celeron N4020 ||  || pc portable celeron
+HP Stream 14 celeron ||  || pc portable celeron
+Ordinateur portable HP AMD A8-7410 ||  || pc portable amd a
+PC portable Toshiba i3-2310M ||  || pc portable i3 2
+Ordinateur portable Asus X554L i3-4005U ||  || pc portable i3 4
+Asus X554L || i3 4005U 4 Go 500 Go || pc portable i3 4
+PC portable Lenovo i7-1165G7 16 Go ||  || pc portable i7 11
+PC portable Acer i7 10ème génération ||  || pc portable i7 10
+PC portable Dell i5 ||  || -
+PC portable Lenovo ||  || -
+Laptop écran cassé ||  || -
+Chromebook Acer N4020 ||  || pc portable celeron
+Huawei Matebook D15 Ryzen 5 3500U ||  || pc portable ryzen 5 3
+# pas des PC portables courants
+ThinkPad T480 i5-8250U ||  || -
+MacBook Air 2017 i5 ||  || -
+Dell Latitude 5490 i5-8350U ||  || -
+Batterie HP Pavilion 15 ||  || -
+Chargeur PC portable HP ||  || -
+Dalle Acer Aspire 5 15.6 ||  || -
+Sacoche PC portable 15 pouces ||  || -
+PC portable HP écran HS || i5 7200U 8 Go || pc portable i5 7
+Mini PC i5-8500T ||  || pc mini i5 8
+PC bureau HP i5-8500 ||  || pc fixe i5 8
+Processeur i5-8400 ||  || -
+Intel i5 11400F ||  || -
+Xiaomi Redmi Note 11 ||  || -
+iPhone 13 128 Go ||  || -
+Vélo 24 pouces ||  || -
+VTT 27.5 pouces ||  || -
+Pneu 29 pouces ||  || -
+# --- suite
+TV Samsung 1m40 ||  || tv 55
+Téléviseur LG 1,40 m ||  || tv 55
+TV Samsung || largeur 123 cm, hauteur 71 cm || -
+TV Samsung 55 || dimensions 123 x 71 cm || tv 55
+Commode TV ||  || -
+Meuble TV 180 cm ||  || -
+TV Samsung + meuble || 55 pouces 4K || tv 55 4k
+Télé barres LED HS 55 pouces Samsung ||  || tv 55
+Barres LED TV LG 55 ||  || -
+Kit rétroéclairage TV Samsung 55 ||  || -
+Bandes led Samsung UE55 ||  || -
+Power board TV Samsung 55 ||  || -
+Samsung UE40ES6100 ||  || tv 40 hd
+Samsung QE55Q7FN ||  || tv 55 qled
+Samsung PS50C450 plasma ||  || tv 50 hd
+TV LG 47LM640S ||  || tv 48 hd
+TV Philips 42PFL5405H ||  || tv 43 hd
+Thomson 55UG6300 ||  || tv 55 4k
+TV Continental Edison 55 pouces 4K UHD ||  || tv 55 4k
+LG 65 pouces 4K ||  || tv 65 4k
+Moniteur LG 43 pouces 4K ||  || -
+Ecran PC LG 32 pouces 4K ||  || ecran 32 4k
+TV Samsung 82 pouces ||  || tv 85
+Télé LCD en panne || Samsung 102cm || tv 40 hd
+TV 4k 50'' Hisense ||  || tv 50 4k
+HP Omen 30L RTX 3080 ||  || pc fixe rtx 3080
+Acer Predator Orion 3000 RTX 3060 ||  || pc fixe rtx 3060
+Acer Nitro 50 GTX 1650 ||  || pc fixe gtx 1650
+MSI Trident 3 GTX 1060 ||  || pc fixe gtx 1060
+Alienware m15 RTX 2070 ||  || pc portable rtx 2070
+Asus ROG GL553VD GTX 1050 ||  || pc portable gtx 1050
+PC portable Asus N552VW GTX 960M ||  || pc portable gtx 960
+PC portable Acer GTX 950M i5 ||  || pc portable gtx 950
+PC portable Lenovo i5-10300H ||  || pc portable i5 10
+PC portable gamer i5-10300H ||  || -
+PC portable Asus i5 500 Go ||  || -
+PC portable HP i5 2015 ||  || -
+PC portable Packard Bell i5-520M ||  || pc portable i5 1
+PC portable Toshiba i5 4 Go 500 Go ||  || -
+Dell Vostro 3681 i5-10400 ||  || pc fixe i5 10
+Dell Inspiron 3670 i5-8400 ||  || pc fixe i5 8
+HP Pavilion i5-8250 ||  || pc portable i5 8
+Dell i5-8250U 8 Go 256 Go ||  || pc portable i5 8
+Lenovo i5-1135G7 16 Go 512 Go ||  || pc portable i5 11
+PC HP i5-7200U ||  || pc portable i5 7
+Ordinateur HP i5 8ème génération ||  || -
+Unité centrale HP i5-6500 ||  || pc fixe i5 6
+Unité centrale Fujitsu Esprimo i5-7400 ||  || pc fixe i5 7
+Tour i5 10400F 16 Go ||  || -
+PC fixe i7-4770 ||  || pc fixe i7 4
+PC bureau Lenovo i3-3220 ||  || pc fixe i3 3
+Mini PC Beelink SER5 Ryzen 7 5800H 16 Go 500 Go ||  || pc mini ryzen 7 5
+Beelink SER5 Max Ryzen 7 5800H ||  || pc mini ryzen 7 5
+Mini PC N100 16 Go 512 Go ||  || pc mini n100
+GMKtec G3 || Intel N100, 16 Go, 512 Go || pc mini n100
+Mini PC NiPoGi AK1 Plus N95 ||  || pc mini n100
+Mini PC Intel Celeron J4125 ||  || pc mini celeron
+Intel NUC8i5BEH ||  || pc mini i5 8
+Intel NUC 7i5BNH 8 Go ||  || pc mini i5 7
+NUC10i7FNH ||  || pc mini i7 10
+Intel NUC i5 ||  || -
+Mini PC Lenovo i5-9500T ||  || pc mini i5 9
+Mini PC || i5-10500T 16 Go SSD 512 || pc mini i5 10
+Mini PC gamer RTX 3060 ||  || pc fixe rtx 3060
+Mini PC ||  || -
+Minisforum UM773 Lite Ryzen 7 7735HS ||  || pc mini ryzen 7 7
+PC portable Asus Core Ultra 7 ||  || pc portable ultra 7
+HP Pavilion 14 Ultra 5 125H ||  || pc portable ultra 5
+Asus Vivobook S14 OLED Ultra 5 226V ||  || pc portable ultra 5
+PC portable 11th Gen Intel(R) Core(TM) i5-1135G7 ||  || pc portable i5 11
+PC portable Asus R5 5600H ||  || pc portable ryzen 5 5
+Carte mère + i5 6500 ||  || -
+Processeur Intel i5-8250U ||  || -
+Asus Z370 + i5 8600K ||  || -
+iMac i5 2015 27 pouces ||  || -
+PC tout en un HP i5-8250U ||  || -
+Serveur HP i5 ||  || -
+PC portable Asus RTX A2000 ||  || -
+PC portable MX150 i5-8250U ||  || pc portable i5 8
+PC gamer RTX 3090 ||  || -
+PC portable RTX 4080 ||  || -
+Ordinateur portable HP 15 pouces i5-1235U 16Go 512Go ||  || pc portable i5 12
+Asus Zenbook 14 i7-1260P ||  || pc portable i7 12
+PC portable HP 17 pouces || Processeur Intel Core i5 de 10ème génération, 8 Go || pc portable i5 10
+Pc portable acer || Je vends mon acer aspire 3 , processeur ryzen 5 3500u, 8go ram || pc portable ryzen 5 3
+Ordinateur portable || Lenovo ThinkPad T480 i5-8350U || -
+# --- à l'aveugle
+Samsung The Frame 55 2021 ||  || tv 55 qled
+Samsung QLED 55 Q60A ||  || tv 55 qled
+LG 48 OLED C1 ||  || tv 48 oled
+LG OLED B9 55 ||  || tv 55 oled
+TV OLED LG 55B7V ||  || tv 55 oled
+LG 55C1 ||  || tv 55 oled
+LG 65CX ||  || tv 65 oled
+TV Hisense H50B7100 ||  || tv 50 4k
+TV Hisense H43BE7000 ||  || tv 43 4k
+TV Sony KD55XG8096 ||  || tv 55 4k
+TV écran plat 82 cm ||  || tv 32
+TV 19 pouces ||  || -
+TV portable 12 pouces ||  || -
+Samsung Odyssey OLED G8 34 pouces ||  || -
+Galaxy A55 5G OLED ||  || -
+Ecran HP E243i ||  || ecran 24
+Ecran Asus VG248QE 144hz ||  || ecran 24 rapide
+Ecran Lenovo ThinkVision T24i-10 ||  || ecran 24
+Écran Dell UltraSharp U2719D ||  || ecran 27 qhd
+Ecran Dell P2720Q ||  || ecran 27 4k
+Lot de 5 écrans 22 pouces ||  || ecran 22
+Lot écran + clavier + souris ||  || -
+Ecran Dell 24 pouces (lot de 2) ||  || ecran 24
+Borne arcade écran 24 pouces ||  || -
+Carton TV 55 pouces ||  || -
+Emballage d'origine écran PC 27 ||  || -

@@ -166,7 +166,7 @@ _ELSEWHERE = _words(
     "stylets?|pencil|crayon")
 
 
-def _about_it(description: str) -> list[str]:
+def about_it(description: str) -> list[str]:
     """Passages qui parlent de l'objet vendu, sans ponctuation, sauf « , » entre deux propositions."""
     text = tidy(description)
     if keywords := _KEYWORDS.search(text):
@@ -181,7 +181,7 @@ def _about_it(description: str) -> list[str]:
             ours, start = turn.lastgroup == "ours", turn.start()
         if ours:
             passages.append(sentence[start:])
-    return [text for passage in passages if (text := _until_another(" ".join(passage.split()).strip(" ,")))]
+    return [text for passage in passages if (text := " ".join(passage.split()).strip(" ,"))]
 
 
 def _until_another(passage: str) -> str:
@@ -317,7 +317,7 @@ _VALUE = re.compile(r"\b(?:modele|reference|ref|version(?! \d\b))"
 def _described(title: str, description: str, model: str) -> str:
     """Modèle d'une annonce au titre vague (`title` : déjà passé par `flat` ; `model` : ce qu'il dit, ou ""), "" si la
     description n'apprend rien de sûr."""
-    passages = _about_it(description)
+    passages = [text for passage in about_it(description) if (text := _until_another(passage))]
     line = _LINE.search(title) or _BRAND.search(title)
     before, context = line.group() if line else "", " ".join(_CONTEXT.findall(title))
     short = [(form, words.split("|")[-1]) for words, (named, form) in _SHORT.items() if named.search(title)]

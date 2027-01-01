@@ -13,9 +13,13 @@ elle ne vaut plus que comme plancher et n'écarte aucune annonce.
 Peu d'annonces vues (moins de 20) : la cote est complétée par le prix de référence du modèle (reference.py), d'autant
 plus qu'il y a peu d'annonces ; cinq annonces seules donnent une médiane fausse de 15 % une fois sur trois.
 
-Modèle inconnu (« Liseuse Kindle Paperwhite », « Skis Rossignol 160 ») : l'annonce est comparée aux autres annonces de
-la même recherche. Ce sont des objets semblables, pas un même modèle : la fourchette guide l'IA et borne largement son
-estimation, sans jamais écarter une annonce.
+Modèle inconnu :
+- télés, écrans, PC de jeu, PC portables courants, mini PC : leurs caractéristiques donnent un genre (« télé 4K de
+  55 pouces », « PC portable RTX 3060 » : kinds.py). Les annonces du même genre se comparent entre elles, ramenées au
+  même âge et à la même configuration, et complètent le prix courant du genre ;
+- le reste (« Liseuse Kindle Paperwhite », « Skis Rossignol 160 ») : comparé aux autres annonces de la même recherche.
+Ce sont des objets semblables, pas un même modèle : la fourchette guide l'IA et borne largement son estimation, sans
+jamais écarter une annonce.
 
 Utilisations : écarter avant l'IA une annonce dont la marge est impossible, et donner à la notation
 une revente estimée fondée sur de vrais prix plutôt que sur l'intuition du modèle.
@@ -35,10 +39,11 @@ from typing import Any
 from .catalog import known_model, quantity, search_targets
 from .costs import cost_of, net_margin, price_ratio
 from .costs import max_buy as highest_buy
-from .described import model_of
+from .described import READ, model_of
 from .filters import asked_for, desirable_brand, wanted_search
+from .kinds import kind_of, label_of, usual_price
 from .models import Ad
-from .parts import configured, repair_cost, stated_fault
+from .parts import configured, repair_cost, spec_bonus, stated_fault
 from .reference import reference_price
 from .utils.products import NOT_THE_DEVICE, accessory_kind, matches_query, query_alternatives, query_words
 from .utils.text import affirmed_keyword, first_keyword, normalize, tidy
@@ -50,10 +55,11 @@ LOCAL_DAYS = 60          # fenêtre des observations locales
 SAMPLE_MAX_AGE_DAYS = 7  # durée de vie d'un échantillon eBay
 TRUNCATED_RATIO = 0.65   # médiane au-dessus de 65 % du prix max recherché : les plus chères manquent, cote tronquée
 ENOUGH_ADS = 20          # à partir de là, la cote se passe du prix de référence
-SIMILAR = "~"            # début de clé d'une gamme ou d'une recherche : annonces semblables, modèles mélangés
+SIMILAR = "~"            # début de clé d'un genre, d'une gamme, d'une recherche : annonces semblables
 SIMILAR_MIN = 8          # annonces semblables nécessaires…
 SIMILAR_SPREAD = 2.5     # … et écart maximum entre leurs quartiles : au-delà, elles n'ont rien de semblable
-INDEX_VERSION = 4        # à augmenter quand les règles de reconnaissance changent : les prix vus sont réindexés
+KIND_ROOM = 1.2          # un genre : seules comptent les recherches dont le prix max dépasse d'autant son haut
+INDEX_VERSION = 5        # à augmenter quand les règles de reconnaissance changent : les prix vus sont réindexés
 
 # Mots-clés de catégorie trop vagues pour identifier un modèle (« pc portable 15 » ne veut rien dire).
 GENERIC = {"pc portable", "ordinateur portable", "laptop", "mini pc", "mini-pc", "tv", "ecran", "moniteur",
@@ -111,13 +117,16 @@ def model_key(title: str, brands: list[str]) -> str | None:
 
 
 def quote_key(title: str, config: dict[str, Any], brands: list[str] | None = None, description: str = "") -> str | None:
-    """À quoi comparer le prix de cette annonce : son modèle (« thinkpad t480 »), sinon sa recherche ou sa gamme
-    (« ~kindle paperwhite », « ~lenovo ideapad ») : des annonces semblables, pas un même modèle. None pour un jeu, une
-    pièce ou un accessoire que vous ne cherchez pas : « Ventilateur ThinkPad T480 » n'a pas la cote d'un T480."""
+    """À quoi comparer le prix de cette annonce : son modèle (« thinkpad t480 »), sinon son genre (« ~tv 55 4k »), sa
+    recherche ou sa gamme (« ~kindle paperwhite », « ~lenovo ideapad ») : des annonces semblables, pas un même modèle.
+    None pour un jeu, une pièce ou un accessoire que vous ne cherchez pas : « Ventilateur ThinkPad T480 » n'a pas la
+    cote d'un T480."""
     kind, family = accessory_kind(title), None
     if not kind:
         if model := model_of(title, description):
             return model
+        if genre := kind_of(title, description):
+            return SIMILAR + genre
         family = _brand_and_number(title, category_brands(config) if brands is None else brands)
         if family and any(c.isdigit() for c in family):
             return family
@@ -233,12 +242,13 @@ class Quote:
     model: str
     median: float
     count: int
-    source: str  # "annonces" (vues par Deal Sniper) ou "ebay" (échantillon d'occasions)
+    source: str  # "annonces" (vues par Deal Sniper), "ebay" (échantillon d'occasions) ou "repère" (prix courant)
     truncated: bool = False  # médiane collée au prix max des recherches : la vraie cote est PLUS HAUTE
     quantity: int = 1        # lot : `median` vaut pour tout le lot
     completed: bool = False  # peu d'annonces : médiane complétée par le prix de référence du modèle
     low: float = 0.0         # annonces semblables (modèle inconnu) : fourchette courante de leurs prix, sinon 0
     high: float = 0.0
+    label: str = ""          # genre reconnu, « télé 4K de 55 pouces » : prix adaptés à son âge, à sa configuration
 
     def value_of(self, ad: Ad) -> float:
         """Prix que cette annonce-ci peut atteindre en état de marche, d'après sa configuration."""
@@ -254,6 +264,8 @@ class Quote:
             data["completed"] = True
         if self.high:
             data.update(low=self.low, high=self.high)
+        if self.label:
+            data["label"] = self.label
         return data
 
 
@@ -291,6 +303,51 @@ def _best_view(rows: list[PriceRow]) -> tuple[float, list[float], bool] | None:
         if not truncated:
             best = (median, prices, False)
     return best or widest
+
+
+# ---------- Genres (kinds.py) ----------
+
+def _kind_quote(key: str, rows: list[PriceRow]) -> Quote | None:
+    """Prix d'un genre : son prix courant (relevé dans kinds.py), remplacé peu à peu par les annonces vues. Celles d'une
+    recherche au prix max trop bas n'y comptent pas ; trop peu nombreuses et bien moins chères, elles sont douteuses."""
+    usual = usual_price(key)
+    if not usual:
+        return None
+    known = (float(usual[0]), sum(usual) / 2, float(usual[1]))  # bas, milieu, haut
+    found, count = known, 0
+    seen = _best_view([row for row in rows if not row[1] or row[1] >= KIND_ROOM * usual[1]])
+    spread = common_range(seen[1]) if seen and not seen[2] else None
+    if seen and spread and not (len(seen[1]) < 10 and seen[0] < 0.7 * usual[0]):
+        found, count = (spread[0], seen[0], spread[1]), len(seen[1])
+    share = min(1.0, count / ENOUGH_ADS)
+    low, median, high = (float(round(share * a + (1 - share) * b)) for a, b in zip(found, known, strict=True))
+    return Quote(key, median, count, "annonces" if count else "repère", completed=0 < count < ENOUGH_ADS,
+                 low=low, high=high, label=label_of(key))
+
+
+def _for_this_ad(unit: Quote, title: str, description: str) -> Quote | None:
+    """Prix du genre, adapté à cette annonce : âge de la télé, mémoire et disque du PC, nombre d'appareils du lot."""
+    count = quantity(title)
+    if count is None:
+        return None
+    factor = count * (1 + spec_bonus(f"{title} {description[:READ]}", unit.model, unit.median))
+    return replace(unit, median=float(round(unit.median * factor)), low=float(round(unit.low * factor)),
+                   high=float(round(unit.high * factor)), quantity=count)
+
+
+@lru_cache(maxsize=16384)  # relu à chaque affichage de la liste
+def usual_quote(title: str, description: str = "") -> Quote | None:
+    """Prix courant d'une annonce dont seul le genre est connu, sans regarder les annonces vues."""
+    kind = kind_of(title, description)
+    unit = _kind_quote(SIMILAR + kind, []) if kind else None
+    return _for_this_ad(unit, title, description) if unit else None
+
+
+def unit_price(title: str, description: str, key: str, price: float) -> float:
+    """Prix à retenir pour la cote : celui d'un genre est ramené à l'âge et à la configuration courants."""
+    if not label_of(key):
+        return price
+    return round(price / (1 + spec_bonus(f"{title} {description[:READ]}", key, price)), 2)
 
 
 def monthly_quotes(rows: Iterable[tuple[str, float, float | None]]) -> tuple[list[dict[str, Any]], bool]:
@@ -346,7 +403,7 @@ GUESSED_PART = 0.15  # pièce inconnue : 15 % de la valeur de l'appareil, en moy
 def guess_repair(title: str, description: str, typical: float) -> tuple[float, str]:
     """(coût des pièces, panne) d'une annonce que l'IA n'a pas lue : la pièce que le vendeur dit cassée ou absente, à
     son vrai prix ; sinon un coût moyen et une panne inconnue ("")."""
-    fault = stated_fault(f"{title}. {description[:400]}")
+    fault = stated_fault(title, description)
     return round(repair_cost(GUESSED_PART * typical, title, fault, description)), fault
 
 
@@ -370,7 +427,7 @@ def free_estimate(ad: Ad, quote: Quote, haircut: float = 0.9, config: dict[str, 
         "valeur_revente_estimee": resale, "valeur_revente_ia": None,
         "marge_nette_estimee": float(round(net_margin(resale, cost.total, piece))) if cost else None,
         "cout_piece_estime": piece, "valeur_typique": typical, "achat_max": limit,
-        "source_revente": "semblables" if quote.high else "cote",
+        "source_revente": "courants" if quote.label else "semblables" if quote.high else "cote",
         "cout_reel": cost.total if cost else None, "sans_ia": True, "realiste": True,
         "marque_recherchee": brand,
     }
@@ -404,7 +461,8 @@ class Market:
         if first_keyword(normalize(ad.title), list(NOT_THE_DEVICE)) or quantity(ad.title) != 1:
             return None
         # Prix hors port : c'est lui que touche le vendeur, donc vous à la revente.
-        return (ad.uid, key, ad.price, int(is_working(f"{ad.title} {ad.description[:300]}")), ad.source,
+        return (ad.uid, key, unit_price(ad.title, ad.description, key, ad.price),
+                int(is_working(f"{ad.title} {ad.description[:300]}")), ad.source,
                 self.caps.cap(ad.source, ad.title, ad.model))
 
     async def observe(self, ads: list[Ad]) -> None:
@@ -438,8 +496,8 @@ class Market:
         if key not in self._cache:
             self._cache[key] = await self._quote(key)
         unit = self._cache[key]
-        if unit is None:
-            return None
+        if unit is None or unit.label:
+            return _for_this_ad(unit, ad.title, ad.description) if unit else None
         if key.startswith(SIMILAR):
             return replace(unit, median=unit.median * count, low=unit.low * count, high=unit.high * count,
                            quantity=count)
@@ -454,7 +512,10 @@ class Market:
                        completed=completed)
 
     async def _quote(self, key: str) -> Quote | None:
-        found = _best_view(await self.db.price_rows(key, LOCAL_DAYS))
+        rows = await self.db.price_rows(key, LOCAL_DAYS)
+        if label_of(key):
+            return _kind_quote(key, rows)
+        found = _best_view(rows)
         if key.startswith(SIMILAR):
             usual = common_range(found[1]) if found and not found[2] else None
             return Quote(key, found[0], len(found[1]), "annonces", low=usual[0], high=usual[1]) \

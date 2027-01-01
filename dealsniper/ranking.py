@@ -116,7 +116,7 @@ def promise(ad: Ad, config: dict[str, Any] | None = None) -> tuple[bool, bool, f
         hope = prospect(ad.title, float(ad.price or 0), cost.total, typical, piece,
                         trust_of(ad.market or {}, {}, None if ad.market else reference), guess,
                         limit=max_buy(typical, piece), auction=ad.price_mode == "enchere",
-                        protected=_protected(ad.source), spare=salvage(ad.title, ad.description, fault))
+                        protected=_protected(ad.source), spare=sum(salvage(ad.title, ad.description, fault).values()))
         points = curve(GAIN, hope.gain) + curve(RETURN, hope.share)
     hints = [s for s in ad.signals if s != SHIP_UNKNOWN and not is_accessory([s])]
     return not ad.watched, accessory, -round(points + 3 * min(3, len(hints)), 2), cost.total if cost else 1e9
@@ -164,14 +164,15 @@ def rank_item(item: Mapping[str, Any], config: dict[str, Any] | None = None,
         price = float(item["price"])
         trust = trust_of(market, deep, reference)
         repair = max(piece, guess_repair(title, description, typical)[0]) if flaw else piece
-        spare = 0.0
+        parts: dict[str, float] = {}
         if diagnosis.get("type_affaire") == "reparation" and not accessory:
-            spare = salvage(title, description, str(analysis.get("panne_probable") or ""), market.get("model"))
+            parts = salvage(title, description, str(analysis.get("panne_probable") or ""), market.get("model"))
+        spare = sum(parts.values())
         hope = prospect(title, price, cost.total, typical, repair, trust, diagnosis, limit=limit, auction=auction,
                         protected=_protected(source), suspect=not accessory and checked != "faible",
                         trip=0.0 if _delivered(item, source) else trip_cost(item.get("distance_km")), spare=spare)
         if SALVAGED * spare >= 0.5 * cost.total:
-            add(8, f"mémoire et disque : environ {spare:.0f} € à eux seuls")
+            add(8, f"{', '.join(parts)} : environ {spare:.0f} € à revendre à part")
         points = curve(GAIN, hope.gain) + curve(RETURN, hope.share)
         # Valeur devinée (IA seule, annonces semblables) : si l'estimation prudente dépasse l'achat max, à confirmer.
         unsure = ratio <= 1 and trust < FRAGILE and cost.total > (max_buy(hope.value, piece) or 0)
@@ -396,8 +397,9 @@ def _trust(analysis: Mapping[str, Any], market: Mapping[str, Any], deep: Mapping
             checks.append("peu de prix réels trouvés")
         else:
             add(7, "prix vérifiés sur le web")
-    elif market.get("high"):  # modèle inconnu, comparé aux annonces de la même recherche
-        add(2, f"comparée à {count} annonces semblables")
+    elif market.get("high"):  # modèle inconnu, comparé à son genre ou aux annonces de la même recherche
+        add(2, f"prix courants d'occasion ({market['label']})" if market.get("label")
+            else f"comparée à {count} annonces semblables")
         if analysis.get("sans_ia"):
             checks.append("valeur approximative")
     elif count >= SOLID and not market.get("truncated"):

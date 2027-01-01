@@ -576,10 +576,12 @@ function siteLine(ad) {
   return `<div class="site-line">${siteLogo(ad.source, 14)} <span>${esc(siteName(ad.source))}</span>${pro}<span>· ${parts.join(" · ")}</span></div>`;
 }
 
-// Cote du modèle ou, s'il est inconnu, fourchette des annonces de la même recherche : [intitulé, valeur].
+// Cote du modèle ou, s'il est inconnu, prix courants de son genre (« télé 4K de 55 pouces ») ou des annonces de la même
+// recherche : [intitulé, valeur].
 function quoteCells(m) {
   if (!m) return ["Cote du marché", ""];
   const seen = `${m.count} ${m.source === "ebay" ? "occasions eBay" : "annonces"}`;
+  if (m.label) return ["Prix courants", `${euros(m.low)} à ${euros(m.high)} <span class="muted">(${esc(m.label)}${m.count ? `, ${seen}` : ""})</span>`];
   if (m.high) return [`Semblables (${m.count})`, `${euros(m.low)} à ${euros(m.high)}`];
   const note = m.truncated ? ", sous-estimée : vos recherches ont un prix max" : m.completed ? " et prix de référence" : "";
   return ["Cote du marché", `${euros(m.median)} <span class="muted">(${seen}${note})</span>`];
@@ -588,7 +590,11 @@ function quoteCells(m) {
 const RESALE_SOURCE = { cote: ["cote", "D'après la cote réelle du modèle (prix des annonces en état de marche)"],
   "repère": ["repère", "Prix de référence du modèle, raboté de 10 % par prudence"],
   semblables: ["semblables", "Ramenée dans les prix des annonces de la même recherche, rabotée de 10 %"],
+  courants: ["prix courants", "D'après les prix courants de ce genre d'objet, adaptés à son âge ou à sa configuration, rabotée de 10 %"],
   "analyse approfondie": ["vérifiée", "Prix réels vérifiés par l'analyse approfondie"] };
+
+const RESALE_NOTE = { cote: "d'après la cote", "repère": "prix de référence −10 %", semblables: "annonces semblables",
+  courants: "prix courants −10 %", "analyse approfondie": "analyse approfondie" };
 
 // Achat (port et frais compris), revente, marge.
 function statsBlock(ad) {
@@ -713,7 +719,7 @@ function showDetails(uid) {
         <div class="d-tiles">
           ${tile("Achat", buy.total, "", ad.price_mode === "enchere" ? "enchère en cours" : buy.detail || "prix affiché")}
           ${tile("Achat max", ad.rank?.offer ? euros(ad.rank.offer) : "—", "", ad.rank?.offer !== ad.rank?.limit && ad.rank?.offer ? `au vendeur, soit ${euros(ad.rank.limit)} en tout` : "prix à ne pas dépasser")}
-          ${tile("Revente", a.valeur_revente_estimee != null ? euros(a.valeur_revente_estimee) : "—", "", a.source_revente === "cote" ? "d'après la cote" : a.source_revente === "analyse approfondie" ? "analyse approfondie" : a.source_revente === "repère" ? "prix de référence −10 %" : a.source_revente === "semblables" ? "annonces semblables" : "prudence −10 %")}
+          ${tile("Revente", a.valeur_revente_estimee != null ? euros(a.valeur_revente_estimee) : "—", "", RESALE_NOTE[a.source_revente] || "prudence −10 %")}
           ${tile("Marge nette", signed(margin), margin == null ? "" : margin >= 0 ? "pos" : "neg",
             ad.rank?.expected == null ? "" : `espérée : ${signed(ad.rank.expected)}, risques compris`)}
         </div>
@@ -942,8 +948,8 @@ function salesChart(d) {
   });
 }
 
-function historyChart({ history, floor, model }) {
-  const what = (model || "").startsWith("~") ? "Prix des annonces semblables" : "Cote du modèle";
+function historyChart({ history, floor, model, label }) {
+  const what = label ? `Prix courants (${label})` : (model || "").startsWith("~") ? "Prix des annonces semblables" : "Cote du modèle";
   return pointsChart(history, {
     caption: floor ? `${what} par mois, au moins : vos recherches ont un prix max`
       : `${what} par mois (prix médian des annonces vues)`,

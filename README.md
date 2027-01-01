@@ -289,16 +289,19 @@ Tout se règle depuis l'interface ; `config.yaml` reste lisible et commenté si 
    n'y en a pas assez, un échantillon d'occasions fonctionnelles est demandé à l'API eBay (gardé 7 jours), et sous 20
    annonces la cote est complétée par le prix de référence du modèle (450 modèles). Processeur, mémoire et disque annoncés
    ajustent cette valeur : 32 Go ajoutent 90 € à un PC, un Celeron lui retire un tiers de son prix. Une annonce dont la
-   marge est impossible même sans réparation est écartée **sans appel à l'IA**. Modèle inconnu (« Skis Rossignol ») :
-   l'annonce est comparée aux autres annonces de la même recherche, quand leurs prix se ressemblent et que la recherche
-   n'a pas de prix max ;
+   marge est impossible même sans réparation est écartée **sans appel à l'IA**.
+   **Télés, écrans, PC de jeu, PC portables courants, mini PC** : trop de références pour avoir chacune leur cote. Ils
+   sont comparés à leur genre (« télé 4K de 55 pouces », « PC portable RTX 3060 »), dont le prix courant suit l'âge de la
+   télé, lu dans sa référence, ou la configuration du PC, puis les annonces vues. Autre modèle inconnu (« Skis
+   Rossignol ») : l'annonce est comparée à celles de la même recherche, quand leurs prix se ressemblent et que la
+   recherche n'a pas de prix max ;
 5. **fiche détaillée** des annonces retenues, les plus prometteuses d'abord et dans la limite du nombre maximum
    d'annonces analysées (les autres ne sont pas lues et reviennent au passage suivant), puis nouveau filtre sur la
    description ;
 6. **notation par Claude** par lots. Garde-fous en Python : la revente s'appuie sur la cote ou sur un prix de référence
    du modèle quand il y en a un, rabotée de 10 % (ou selon vos ventes réelles), la pièce est ramenée dans les prix
-   relevés (écran, batterie, mémoire, disque…), et la marge est recalculée (revente − coût réel − pièce − 10 % de
-   frais). Une annonce que l'IA n'arrive pas à noter (refus, réponse illisible)
+   relevés (écran, batterie, mémoire, rétroéclairage d'une télé…), et la marge est recalculée (revente − coût réel −
+   pièce − 10 % de frais). Une annonce que l'IA n'arrive pas à noter (refus, réponse illisible)
    est réessayée, puis abandonnée au 3e échec pour ne pas la repayer à chaque passage ;
 7. **classement** (gratuit) : indice, verdict et prix à proposer ;
 8. **coup d'œil à la photo** des 10 mieux classées de chaque site (réglable, 0 = aucune) : boîte vide, autre objet que
@@ -349,6 +352,7 @@ DealSniper/
 │   ├── tastes.py               goûts appris des favoris, achats et masquées
 │   ├── catalog.py              modèle reconnu dans le titre, lots, configurations
 │   ├── described.py            modèle lu dans la description quand le titre est vague
+│   ├── kinds.py                télés, écrans et PC sans cote : leur genre et son prix courant
 │   ├── parts.py                mémoire, disque, processeur et pièces de rechange : ce qu'ils valent
 │   ├── market.py               cote du marché : prix réels des annonces vues, doublons
 │   ├── reference.py            prix de référence de l'électronique surveillée

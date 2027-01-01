@@ -45,7 +45,7 @@ log = logging.getLogger(__name__)
 # Plus haut pour une pièce : un écran ou un clavier d'origine peut coûter la moitié de l'appareil.
 LIKE_THE_DEVICE = {"jeu ou accessoire": 0.5, "pièce ou accessoire": 0.75}
 
-RULES_VERSION = 5  # à augmenter quand les règles du filtre changent : les annonces écartées sont réexaminées une fois
+RULES_VERSION = 6  # à augmenter quand les règles du filtre changent : les annonces écartées sont réexaminées une fois
 
 
 def criteria_id(config: dict[str, Any]) -> str:

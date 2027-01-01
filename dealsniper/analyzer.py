@@ -49,6 +49,7 @@ Règles :
 - « cote X € » (si fournie) = prix médian réel de ce modèle en état de marche, observé sur les annonces : ta valeur_revente_estimee ne doit pas la dépasser. « jusqu'à Y € pour cette configuration » : elle est supérieure à la configuration courante, Y remplace X. « plutôt Y € pour cette configuration » : elle est inférieure (Celeron, i3, 4 Go, disque dur), ne dépasse pas Y.
 - « cote d'au moins X € » : les annonces les plus chères n'ont pas été vues, la vraie cote est plus haute. Estime le vrai prix du modèle, jamais moins de X.
 - « annonces semblables X-Y € » : prix courants demandés pour la même recherche, modèles et états mélangés. Situe CET objet dans la fourchette d'après son modèle, son âge et son état (en bas s'il est ancien, abîmé ou mal décrit) ; n'en sors que pour une raison visible dans l'annonce.
+- « prix courants X-Y € (télé 4K de 55 pouces) » : prix d'occasion de ce genre d'objet en état de marche, déjà adaptés à l'âge ou à la configuration que l'annonce donne. Reste dans la fourchette : le bas pour une marque d'entrée de gamme, un objet ancien ou mal décrit, le haut pour une marque et une gamme recherchées ; n'en sors que pour une raison visible dans l'annonce.
 - « lot de N » : valeur_revente_estimee et cout_piece_estime valent pour le lot entier.
 - « repère X-Y € » (si fourni) = prix courant d'occasion de ce modèle en état de marche : ta valeur_revente_estimee reste dans cette fourchette (le bas si l'état, la version ou la configuration sont incertains, le haut seulement pour une version haut de gamme ou un très bon état avec accessoires).
 - cout_piece_estime : prix réel de la pièce neuve ou d'occasion + petit matériel ; jamais 0 pour une réparation. « pièces : écran 50-120 € » (si fourni) = vrais prix des pièces que l'annonce dit cassées ou absentes : reste dans la fourchette.
@@ -127,6 +128,8 @@ def _quote_text(ad: Ad) -> str:
     market = ad.market or {}
     median, count = market["median"], market["count"]
     lot = " pour le lot" if (market.get("quantity") or 1) > 1 else ""
+    if market.get("label"):
+        return f"prix courants {market['low']:.0f}-{market['high']:.0f} €{lot} ({market['label']})"
     if market.get("high"):
         return f"annonces semblables {market['low']:.0f}-{market['high']:.0f} €{lot} ({count} annonces)"
     if market.get("truncated"):
@@ -159,7 +162,7 @@ def format_ad(idx: int, ad: Ad, max_chars: int, config: dict[str, Any] | None = 
         each = " l'unité" if units > 1 else ""
         more = _for_this_one(ref[1], configured(ad.title, ad.description, ref[1] * units) / units)
         parts.append(f"repère {ref[0]}-{ref[1]} €{each} en état de marche{more}")
-    if known := part_prices(ad.title, stated_fault(f"{ad.title}. {ad.description[:400]}"), ad.description):
+    if known := part_prices(ad.title, stated_fault(ad.title, ad.description), ad.description):
         parts.append("pièces : " + ", ".join(f"{part} {low}-{high} €" for part, (low, high) in known.items()))
     description = truncate(ad.description.replace(ad.title, "").strip(), max_chars)
     if description:
@@ -216,6 +219,7 @@ DOUBT = 0.6         # estimation de l'IA sous 60 % du repère : elle a sans dout
 QUOTE_FLOOR = 0.8   # une cote solide borne aussi l'estimation vers le bas : pas moins de 80 % de la médiane
 SOLID_QUOTE = 8     # nombre d'annonces à partir duquel la cote est jugée solide
 SIMILAR_BOUNDS = (0.6, 1.25)  # annonces semblables, modèles mélangés : bornes larges autour de leur fourchette
+KIND_BOUNDS = (0.7, 1.2)      # même genre (kinds.py), même âge ou même configuration : un peu plus serrées
 
 
 def typical_value(ai_value: float, ad: Ad, config: dict[str, Any] | None = None) -> tuple[float, str]:
@@ -223,7 +227,7 @@ def typical_value(ai_value: float, ad: Ad, config: dict[str, Any] | None = None)
 
     Cote connue : jamais au-dessus, ni très au-dessous quand elle repose sur beaucoup d'annonces ou qu'un prix de
     référence la complète. Cote tronquée (les annonces chères n'ont pas été vues) : simple plancher. Modèle inconnu mais
-    annonces semblables : bornes larges, contre les valeurs folles. Sinon, repère de prix (reference.py), dans les deux
+    genre connu ou annonces semblables : bornes larges, contre les valeurs folles. Sinon, repère de prix, dans les deux
     sens : le même Steam Deck était estimé 300 € puis 420 €. Vers le haut, seulement si l'IA parlait déjà de l'appareil
     entier (≥ 60 % du plancher) : une estimation très basse signale une pièce ou un accessoire non reconnu (« Tige
     Dyson V15 » à 30 € ne vaudra jamais le prix d'un V15).
@@ -238,8 +242,9 @@ def typical_value(ai_value: float, ad: Ad, config: dict[str, Any] | None = None)
         return min(price, value), value
 
     if market.get("high"):
-        low, high = SIMILAR_BOUNDS[0] * float(market["low"]), SIMILAR_BOUNDS[1] * float(market["high"])
-        source = "semblables"
+        under, over = KIND_BOUNDS if market.get("label") else SIMILAR_BOUNDS
+        low, high = under * float(market["low"]), over * float(market["high"])
+        source = "courants" if market.get("label") else "semblables"
     elif median and not market.get("truncated"):
         low, high = scale(median)
         solid = market.get("completed") or int(market.get("count") or 0) >= SOLID_QUOTE

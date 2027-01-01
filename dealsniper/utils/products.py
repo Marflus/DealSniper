@@ -63,7 +63,8 @@ ACCESSORY_FIRST = {"chargeur", "batterie", "clavier", "coque", "housse", "etui",
                    "joystick", "helice", "lame", "foret", "cartouche", "toner", "caddy", "socle", "poubelle", "bol",
                    "panier", "couteau", "grip", "lance", "plateau", "ventirad",
                    # boîtes, housses, hubs… y compris dans les annonces étrangères de Vinted (« Custodia », « Caja »)
-                   "boite", "caja", "scatola", "verpakking", "custodia", "funda", "case", "cover", "sleeve",
+                   "boite", "carton", "emballage", "caja", "scatola", "verpakking", "custodia", "funda", "case",
+                   "cover", "sleeve",
                    "pochette", "hub", "film", "protection", "cargador", "bateria", "topcase", "skin",
                    "placa", "netzteil", "akku", "ladegerat", "tastatur", "teclado", "scheda", "tarjeta", "kabel",
                    "tige", "tube", "bac", "fixation", "bezel", "contour", "onderdeel", "prefiltre", "prefiltres",
@@ -87,8 +88,12 @@ _CAMERA_RE = re.compile(
 # Accessoires reconnus à une expression, pas à un seul mot (« caisson de basse » est une enceinte, « boîtier nu Canon »
 # un appareil photo). Écran d'un téléphone, d'un portable, d'une console : une pièce ; « Écran PC Dell » : un moniteur.
 _PART_RE = re.compile(
-    r"^(?:\w+ )?(?:boitier (?:de (?:charge|recharge|chargement|protection)|vide|airpods|raspberry|ssd|disque|nvme)|"
-    r"caisson etanche|coffret vide|verres? trempes?|chambres? a air|gardes? boue|barres? led|repose[ -]poignets?|"
+    # … mais « Télé barres LED HS », « Moniteur rétroéclairage HS » sont des appareils en panne
+    r"^(?!(?:tv|teles?|televisions?|televiseurs?|ecrans?|moniteurs?|pc) )(?:\w+ )?"
+    r"(?:boitier (?:de (?:charge|recharge|chargement|protection)|vide|airpods|raspberry|ssd|disque|nvme)|"
+    r"caisson etanche|coffret vide|verres? trempes?|chambres? a air|gardes? boue|repose[ -]poignets?|"
+    r"(?:barres?|bandes?|rampes?|reglettes?|strips?) (?:de |a )?leds?|t[ -]?con|retro[ -]?eclairage|inverter|"
+    r"(?:power|main) ?board|"
     r"lampe (?:de |pour )?(?:video ?)?projecteur|"
     r"mousses? (?:de |pour )?(?:casque|enceinte|micro|bose|sony|qc ?\d+)|"
     r"bracelets? (?:pour |de )?(?:apple watch|montre|galaxy watch|garmin))\b"

@@ -92,7 +92,7 @@ def _extra_costs(ad: Ad, config: dict[str, Any] | None) -> str | None:
 
 def _part_prices(ad: Ad) -> str | None:
     """« Prix constatés des pièces : écran 50-120 € », pour les pièces que l'annonce ou la note rapide dit en panne."""
-    told, seen = stated_fault(f"{ad.title}. {ad.description[:400]}"), (ad.analysis or {}).get("panne_probable") or ""
+    told, seen = stated_fault(ad.title, ad.description), (ad.analysis or {}).get("panne_probable") or ""
     known = part_prices(ad.title, f"{told}, {seen}", ad.description)
     if not known:
         return None
@@ -112,7 +112,8 @@ def _describe(ad: Ad, config: dict[str, Any] | None = None) -> str:
         parts.append(known)
     if ad.market:
         if ad.market.get("high"):
-            parts.append(f"Annonces semblables (indicatif) : {ad.market['low']:.0f}-{ad.market['high']:.0f} €")
+            what = f"Prix courants, {ad.market['label']}" if ad.market.get("label") else "Annonces semblables"
+            parts.append(f"{what} (indicatif) : {ad.market['low']:.0f}-{ad.market['high']:.0f} €")
         else:
             least = "au moins " if ad.market.get("truncated") else ""
             parts.append(f"Cote interne (indicative) : {least}{ad.market['median']:.0f} €")
