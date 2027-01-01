@@ -38,9 +38,19 @@ les décisions en attente et les limites à respecter. Pour le détail technique
 - **Valeur d'un objet** : `catalog.py` reconnaît le modèle, `market.py` calcule la cote (avec le prix max des recherches :
   une médiane collée au plafond est « tronquée » et n'écarte rien). Moins de 20 annonces : cote complétée par le repère.
   Modèle inconnu : comparaison aux annonces semblables de la même recherche (clé commençant par `~`), qui guide l'IA sans
-  jamais écarter. `reference.py` : repères par modèle du catalogue, relevés le 25/12/2026 (sources dans le fichier) ;
+  jamais écarter. `reference.py` : repères par modèle du catalogue, relevés fin décembre 2026 (sources dans le fichier) ;
   `analyzer.reference_prices` de `config.yaml` passe avant, et les annonces déjà notées suivent les repères actuels à
   l'affichage (`analyzer.revalue`). L'IA ne décide seule que sans cote ni repère.
+- **Reconnaître le modèle** : tout titre et tout mot tapé passe par `utils/text.tidy` (accents, casse, fautes de frappe de
+  `utils/spelling.py`). Titre vague (« PC portable Lenovo ») : `described.model_of` lit la description, où seul un nom
+  **présenté comme l'objet vendu** compte ; un titre précis a toujours raison. Une clé plus précise se complète **à la
+  fin** (`same_model` compare les débuts). Essais : `tests/titres/modeles.txt` et `descriptions.txt`.
+- **Configuration et pièces** (`parts.py`) : mémoire et SSD ont triplé en 2026, d'où des prix relevés, à revoir de temps en
+  temps. Ils ajustent la valeur, bornent le coût de réparation donné par l'IA et chiffrent ce qui se récupère si la
+  réparation rate. Panne ou pièce manquante écrite dans l'annonce : reconnue sans IA (`stated_fault`).
+- **Ce que rapporte chaque recherche** : `engine._note_searches` écrit dans chaque annonce la recherche qui l'a trouvée
+  (`Ad.query`, avec l'état pour eBay) ; `/api/searches/results` compte celles « à acheter » ou « à négocier ». Un nouveau
+  connecteur doit rendre ses annonces dans l'ordre de ses recherches et appeler `self.report` après chacune.
 - **Jeux, pièces, accessoires seuls** (`utils/products.py`, réglage `filters.drop_accessories`) : écartés sans IA, sauf si
   une recherche les vise ou si leur prix est celui de l'appareil. Titres d'essai dans `tests/titres/`.
 - **Contrôle de l'IA par le texte** (`market.stated_flaw`, `filters.catch_in_text`) : « HS », « sans SSD », « code

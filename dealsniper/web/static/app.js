@@ -912,8 +912,8 @@ function pointsChart(points, opts) {
       <text class="chart-lbl" x="${L - 6}" y="${y}" text-anchor="end" dominant-baseline="middle">${euro(v)}</text>`;
   }
   const anchors = ["start", "middle", "end"];
-  const xticks = [xMin, (xMin + xMax) / 2, xMax].map((ms, i) =>
-    `<text class="chart-lbl" x="${px(ms).toFixed(1)}" y="${H - 7}" text-anchor="${anchors[i]}">${moisAn(ms)}</text>`).join("");
+  const xticks = [xMin, (xMin + xMax) / 2, xMax].map((ms, i, all) => (i === 1 && moisAn(ms) === moisAn(all[0]) ? ""  // un mois d'écart
+    : `<text class="chart-lbl" x="${px(ms).toFixed(1)}" y="${H - 7}" text-anchor="${anchors[i]}">${moisAn(ms)}</text>`)).join("");
   const sorted = [...pts].sort((a2, b2) => toMs(a2) - toMs(b2));
   const polyline = line ? `<polyline class="chart-trend" points="${sorted.map((v) => `${px(toMs(v)).toFixed(1)},${py(v.prix).toFixed(1)}`).join(" ")}"/>` : "";
   const dots = pts.map((v) => `<circle class="chart-dot" cx="${px(toMs(v)).toFixed(1)}" cy="${py(v.prix).toFixed(1)}" r="4.5">
@@ -2543,6 +2543,9 @@ function noteRing(note) {
   const deg = Math.round((note / 10) * 360);
   return `<div class="note-ring ${cls}" style="--deg:${deg}deg" title="Note globale de l'affaire"><b>${String(note).replace(".", ",")}</b><small>/10</small></div>`;
 }
+// « claude-opus-5-5 » → « Claude Opus 5.5 »
+const modelName = (id) => String(id || "claude").replace(/-20\d{6}$/, "").replace(/(\d)-(?=\d)/g, "$1.")
+  .split("-").map((word) => word[0].toUpperCase() + word.slice(1)).join(" ");
 const listBlock = (title, items, cls = "") => (items || []).length
   ? `<div class="lr-list ${cls}"><b>${title}</b><ul>${items.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>` : "";
 
@@ -2558,7 +2561,8 @@ function linkReport(rec, open = true) {
       <div class="lr-title">
         <span class="muted small">${ad.source ? `${esc(siteName(ad.source))} · ` : ""}${when}${ad.location ? ` · ${esc(ad.location)}` : ""}</span>
         <b>${esc(ad.title)}</b>
-        ${d.modele_exact ? `<span class="small">Modèle identifié : ${esc(d.modele_exact)}</span>` : ""}
+        ${rec.rank ? `<span class="small lr-verdict ${scamCls === "low" ? "v-danger" : `v-${rec.rank.verdict}`}">${esc(rec.rank.headline)}</span>` : ""}
+        ${d.modele_exact ? `<span class="small lr-model">Modèle identifié : ${esc(d.modele_exact)}</span>` : ""}
         ${ad.available === false ? '<span class="conf low">indiquée vendue / indisponible</span>' : ""}
       </div>
       <div class="lr-price"><b>${euros(ad.price)}</b>${ad.url ? `<a href="${esc(ad.url)}" target="_blank" rel="noopener">Voir l'annonce ↗</a>` : ""}</div>
@@ -2585,7 +2589,7 @@ function linkReport(rec, open = true) {
           ${listBlock("À demander au vendeur", d.questions)}</div>
       </div>
       ${d.message_negociation && d.arnaque?.niveau !== "élevé" ? negotiationBox(rec.id, d.message_negociation, rec.rank?.offer, ad.price) : ""}
-      <div class="lr-foot"><span class="muted small">Analysé par ${esc(d.model || "Claude")}${d.photos_analysees ? ` · ${d.photos_analysees} photo(s) examinée(s)` : ""}</span>
+      <div class="lr-foot"><span class="muted small">Analysé par ${esc(modelName(d.model))}${d.photos_analysees ? ` · ${d.photos_analysees} photo(s) examinée(s)` : ""}</span>
         <button type="button" class="lr-forget" data-lr-forget>Supprimer cette analyse</button></div>
     </div>
   </article>`;

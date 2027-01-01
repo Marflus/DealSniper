@@ -15,7 +15,7 @@ from typing import Any
 
 from .analyzer import DEFAULT_PRICING, _parse_json
 from .config import env
-from .costs import cost_of, max_buy, net_margin, offer_for, price_ratio, target_profit
+from .costs import cap_score, cost_of, max_buy, net_margin, offer_for, price_ratio, target_profit
 from .market import guess_repair, stated_flaw
 from .models import Ad
 from .parts import memory_prices, part_prices, repair_cost, stated_fault
@@ -329,7 +329,7 @@ def apply_to_card(analysis: dict[str, Any] | None, deep: dict[str, Any] | None, 
 
 
 def refresh(deep: dict[str, Any], item: dict[str, Any], config: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Analyse déjà enregistrée, remise aux règles du jour : réparation, prix d'achat max, offre, message.
+    """Analyse déjà enregistrée, remise aux règles du jour : réparation, prix d'achat max, offre, note, message.
     `item` : l'annonce, avec sa note rapide si elle en a une."""
     if not deep:
         return deep
@@ -338,6 +338,9 @@ def refresh(deep: dict[str, Any], item: dict[str, Any], config: dict[str, Any] |
     limit = max_buy(typical, repair["cout_reparation"])
     offer = offer_for(limit, ad.shipping, ad.source, config)
     out = {**deep, **repair, "prix_achat_max": limit, "offre_max": offer, "marge_visee": target_profit(typical)}
+    if deep.get("note") is not None:  # onglet Analyse : jamais « 8/10 » à côté de « trop cher » ou « à éviter »
+        scam, cost = (deep.get("arnaque") or {}).get("niveau") == "élevé", cost_of(ad, config)
+        out["note"] = cap_score(deep["note"], 9 if scam else price_ratio(cost.total, limit) if cost else 0)
     if _overbids(str(deep.get("message_negociation") or ""), ad.price, offer):  # le prix a baissé depuis
         out["message_negociation"] = build_negotiation_message(ad, offer, repair["panne"])
     return out

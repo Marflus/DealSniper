@@ -2,6 +2,8 @@
 
 from types import SimpleNamespace as NS
 
+import pytest
+
 from dealsniper.deep import analyze_market, max_buy, refresh
 from dealsniper.models import Ad
 
@@ -171,3 +173,15 @@ def test_card_follows_the_deep_verdict():
     nego = apply_to_card({**quick, "score_rentabilite": 9}, {"revente_typique": 300}, 200)
     assert 5 <= nego["score_rentabilite"] <= 6  # 200 € pour 180 € max : à négocier
     assert apply_to_card(quick, None, 20) is quick
+
+
+@pytest.mark.parametrize("price, scam, note", [
+    (100, "faible", 8.4),    # sous l'achat max (200 × 0,9 − 60 = 120)
+    (140, "faible", 6),      # à négocier
+    (160, "faible", 4),      # trop cher même en négociant
+    (60, "élevé", 4),        # « à éviter », quel que soit le prix
+    (None, "faible", 8.4)])  # prix inconnu
+def test_the_note_never_contradicts_the_verdict(price, scam, note):
+    deep = {"revente_typique": 200, "note": 8.4, "arnaque": {"niveau": scam}}
+    ad = {"title": "Objet", "url": "https://www.ebay.fr/itm/1", "source": "ebay", "price": price}
+    assert refresh(deep, ad)["note"] == note

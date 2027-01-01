@@ -103,11 +103,11 @@ Gardez la fenêtre noire ouverte tant que vous utilisez l'interface : la fermer 
 | Onglet | Contenu |
 |---|---|
 | **Recherche** | recherche ponctuelle : tapez un objet précis, tous les sites le cherchent en une fois. Vous pouvez aussi **coller l'adresse d'une recherche** faite sur leboncoin, Vinted, eBay ou Facebook : ses mots, ses prix et sa zone sont repris. **Critères éliminatoires** choisis avant de lancer (appliqués avant l'IA, donc gratuits) : prix min / max, état, livraison obligatoire, vendeur particulier ou pro, zone (ville + rayon en km), mots exclus, nombre maximum d'annonces analysées. Les annonces déjà écartées par d'autres critères sont réévaluées. Compte rendu final : trouvées, notées, **écartées avec leur raison**, durée, coût IA ; les résultats se trient et se filtrent ensuite comme dans l'onglet Annonces, tri rapide compris (les mots exclus s'appliquent en direct). |
-| **Enregistrées** | recherches toutes prêtes : une liste de modèles (ex. « Mini-PC home lab » : M920q, M720q, EliteDesk…) lancés d'un coup sur tous les sites avec leurs critères (prix, état, remise, vendeur, zone, mots exclus). **▶ Lancer** pour une recherche immédiate, ou **En boucle toutes les N min** (30 min minimum) : tant que l'interface reste ouverte, la recherche est relancée toute seule, seules les **nouvelles annonces** sont analysées et les bonnes affaires partent sur **Telegram** (selon vos réglages de notifications). La carte affiche le dernier et le prochain scan. Une seule recherche à la fois ; rien ne part pendant un passage, une vérification ou une surveillance `watch` en cours (elle attend son tour). « ☆ Enregistrer » dans l'onglet Recherche en crée une ; l'adresse d'une recherche se colle aussi dans les modèles. |
+| **Enregistrées** | recherches toutes prêtes : une liste de modèles (ex. « Mini-PC home lab » : M920q, M720q, EliteDesk…) lancés d'un coup sur tous les sites avec leurs critères (prix, état, remise, vendeur, zone, mots exclus). **▶ Lancer** pour une recherche immédiate, ou **En boucle toutes les N min** (30 min minimum) : tant que l'interface reste ouverte, la recherche est relancée toute seule, seules les **nouvelles annonces** sont analysées et les bonnes affaires partent sur **Telegram** (selon vos réglages de notifications). La carte affiche le dernier et le prochain scan, et ce que les modèles ont rapporté en 30 jours : ceux qui ne donnent rien sont nommés. Une seule recherche à la fois ; rien ne part pendant un passage, une vérification ou une surveillance `watch` en cours (elle attend son tour). « ☆ Enregistrer » dans l'onglet Recherche en crée une ; l'adresse d'une recherche se colle aussi dans les modèles. |
 | **Analyse** | collez le lien d'**une** annonce (Vinted, leboncoin, eBay, Facebook, boutique…) : **Claude Opus 5.5** (le modèle le plus avancé, réflexion poussée) lit l'annonce, examine jusqu'à 4 photos, cherche les prix de vente réels sur le web et fait le **bilan** : verdict et prix à proposer (« à éviter » si le risque d'arnaque est élevé), note sur 10, modèle exact, revente réelle et achat max, points forts / faibles, **risque d'arnaque**, ce qui est visible sur les photos, **points à vérifier en main propre**, questions au vendeur, message de négociation prêt à copier, graphique des ventes. ≈ 0,15 à 0,40 $ par annonce (compté dans le budget IA du jour). Une annonce déjà vue lors d'un passage est reprise de la base ; sinon la page est lue une fois, normalement. Si le site refuse la lecture automatique (leboncoin souvent), recopiez titre, prix et description dans « Saisir les infos à la main ». Les 30 dernières analyses restent affichées. |
 | **Annonces** | toutes les annonces trouvées, de la meilleure affaire à la moins bonne : voir [Trier les annonces](#trier-les-annonces). **i** (ou un clic sur la carte) ouvre la fiche : verdict et raisons, coût réel, achat max, revente, marge, panne, cote, distance, vendeur, description à copier, « Acheté », **Négocier** (message poli prêt à copier, avec le prix à proposer). **Analyse approfondie** (à la demande, quelques centimes : un modèle plus puissant + recherche web) : revente réelle, examen de la photo, graphique des ventes et de la cote, verdict mis à jour, liens de réparation, et sur un bouton séparé des **questions à poser au vendeur**. **Encore en ligne ?** vérifie les annonces affichées et liste celles qui ont disparu (gratuit ; leboncoin et Facebook ne sont pas vérifiables) ; **Export CSV** pour Excel. Pendant un passage, une ligne par site montre l'avancement, la durée et le coût IA, et **■ Annuler** l'arrête proprement (rien n'est perdu : les annonces non traitées reviennent au passage suivant). |
 | **Achats** | vos achats (ajoutés depuis une annonce ou à la main) : prix payé, réparation, prix de revente réel, **temps passé**. Bénéfice, rentabilité, **rentabilité horaire (€/h)**, stock. Dès 3 ventes, Deal Sniper compare vos ventes réelles à ses estimations et ajuste sa prudence tout seul ; chaque vente réelle enrichit aussi la cote du modèle. **Suivi fiscal** : ventes et chiffre d'affaires de l'année, proximité des seuils de déclaration (indicatif). |
-| **Recherches** | ce que chaque site cherche. La carte **🌐 Tous les sites** contient les recherches communes, lancées partout ; chaque site peut en ajouter. |
+| **Recherches** | ce que chaque site cherche. La carte **🌐 Tous les sites** contient les recherches communes, lancées partout ; chaque site peut en ajouter. À droite, **ce que chaque recherche a rapporté en 30 jours** : « 3 bonnes sur 214 » = 3 annonces à acheter ou à négocier parmi 214 trouvées (détail par site au survol). **Sans bonne affaire** montre celles qui n'ont rien donné depuis au moins deux semaines : les retirer allège chaque passage, donc moins de pages demandées aux sites et moins de blocages. |
 | **Catégories** | familles d'objets (PC portables, mini-PC, Dyson…) : mots-clés du titre, budget maximum, exclusions, signaux positifs. Une annonce qui ne correspond ni à une catégorie, ni à une de vos recherches est écartée gratuitement ; trouvée par une recherche seule, elle prend le nom et le prix max de cette recherche. |
 | **Filtres** | mots interdits, signaux « bonne affaire », **marques recherchées** (qualité reconnue, cote stable : annonce priorisée et mieux notée), déjà vendue / réservée, annonces d'acheteurs, réparations et locations, **appareils verrouillés** (iCloud, compte Google, BIOS : toutes les tournures, tant qu'un de vos mots interdits en parle), **jeux, pièces et accessoires vendus seuls** (« Coque iPhone », « Zelda Switch » : écartés gratuitement, sauf si une recherche les vise ; « MacBook clavier HS » ou « Switch sans joy-con » restent des appareils). |
 | **Réglages** | menu à gauche : Notifications (seuil + **message immédiat** pour les pépites, le reste en récap groupé), **Veille** (modèles précis repérés en priorité), Budget IA (**mode sans IA** possible), Localisation et prix, Fonctionnement (**passage automatique**, **💾 sauvegarde / restauration** en ZIP de la base et de `config.yaml`, jamais `.env`), Installation (clés `.env`, état de chaque site), Apparence. |
@@ -283,18 +283,22 @@ Tout se règle depuis l'interface ; `config.yaml` reste lisible et commenté si 
    annonce écartée est réexaminée gratuitement si vos réglages changent, si son prix baisse ou si son titre change ;
 3. **filtre gratuit** : doublon d'une annonce déjà vue sur un autre site, jeu ou accessoire vendu seul, ni catégorie ni
    recherche correspondante, budget, France, mots interdits, déjà vendue… ;
-4. **cote du marché** (gratuit) : le modèle est reconnu dans le titre (« thinkpad t480 », « dyson v10 »…) et comparé
-   au prix médian des annonces de ce modèle **en état de marche** vues ces 60 derniers jours. S'il n'y en a pas assez,
-   un échantillon d'occasions fonctionnelles est demandé à l'API eBay (gardé 7 jours), et sous 20 annonces la cote est
-   complétée par le prix de référence du modèle. Une annonce dont la marge est impossible même sans réparation est
-   écartée **sans appel à l'IA**. Modèle inconnu (« Skis Rossignol ») : l'annonce est comparée aux autres annonces de la
-   même recherche, quand leurs prix se ressemblent et que la recherche n'a pas de prix max ;
+4. **cote du marché** (gratuit) : le modèle est reconnu dans le titre (« thinkpad t480 », « dyson v10 »…), même mal
+   écrit (« Mac boock Air », « Thinpad T480 »), ou dans la description quand le titre reste vague (« PC portable
+   Lenovo »). L'annonce est comparée au prix médian de ce modèle **en état de marche** sur ces 60 derniers jours. S'il
+   n'y en a pas assez, un échantillon d'occasions fonctionnelles est demandé à l'API eBay (gardé 7 jours), et sous 20
+   annonces la cote est complétée par le prix de référence du modèle (450 modèles). Processeur, mémoire et disque annoncés
+   ajustent cette valeur : 32 Go ajoutent 90 € à un PC, un Celeron lui retire un tiers de son prix. Une annonce dont la
+   marge est impossible même sans réparation est écartée **sans appel à l'IA**. Modèle inconnu (« Skis Rossignol ») :
+   l'annonce est comparée aux autres annonces de la même recherche, quand leurs prix se ressemblent et que la recherche
+   n'a pas de prix max ;
 5. **fiche détaillée** des annonces retenues, les plus prometteuses d'abord et dans la limite du nombre maximum
    d'annonces analysées (les autres ne sont pas lues et reviennent au passage suivant), puis nouveau filtre sur la
    description ;
 6. **notation par Claude** par lots. Garde-fous en Python : la revente s'appuie sur la cote ou sur un prix de référence
-   du modèle quand il y en a un, rabotée de 10 % (ou selon vos ventes réelles), et la marge est recalculée
-   (revente − coût réel − pièce − 10 % de frais). Une annonce que l'IA n'arrive pas à noter (refus, réponse illisible)
+   du modèle quand il y en a un, rabotée de 10 % (ou selon vos ventes réelles), la pièce est ramenée dans les prix
+   relevés (écran, batterie, mémoire, disque…), et la marge est recalculée (revente − coût réel − pièce − 10 % de
+   frais). Une annonce que l'IA n'arrive pas à noter (refus, réponse illisible)
    est réessayée, puis abandonnée au 3e échec pour ne pas la repayer à chaque passage ;
 7. **classement** (gratuit) : indice, verdict et prix à proposer ;
 8. **notification** des meilleures annonces, dans le même ordre.
@@ -339,6 +343,8 @@ DealSniper/
 │   ├── prospect.py             bénéfice espéré : estimation prudente, réparation ratée, arnaque, trajet
 │   ├── tastes.py               goûts appris des favoris, achats et masquées
 │   ├── catalog.py              modèle reconnu dans le titre, lots, configurations
+│   ├── described.py            modèle lu dans la description quand le titre est vague
+│   ├── parts.py                mémoire, disque, processeur et pièces de rechange : ce qu'ils valent
 │   ├── market.py               cote du marché : prix réels des annonces vues, doublons
 │   ├── reference.py            prix de référence de l'électronique surveillée
 │   ├── purchases.py            bénéfices et calibrage des estimations sur vos ventes réelles
@@ -355,7 +361,7 @@ DealSniper/
 │   ├── http.py                 client HTTP poli (délais par site, robots.txt, 429, 403)
 │   ├── config.py, models.py    configuration, modèle d'annonce
 │   ├── sites/                  un fichier par site (base.py = interface, _template.py = modèle)
-│   ├── utils/                  prix, texte, localisation, URL
+│   ├── utils/                  prix, texte, fautes de frappe (spelling.py), jeux et accessoires (products.py), lieux, URL
 │   └── web/                    interface : app.py (API Flask), security.py, preview.py (photos), once.py (analyses
 │                               jamais payées deux fois), static/ (app.js, triage.js : tri rapide, style.css…)
 ├── tests/                      pytest

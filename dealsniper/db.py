@@ -562,6 +562,7 @@ class Database:
 
     def reset(self) -> None:
         self._sql("DELETE FROM seen")
+        self._sql("DELETE FROM searches")  # ce que rapporte chaque recherche se compte à nouveau
 
     async def paused_until(self, site: str) -> datetime | None:
         rows = await self._asql("SELECT paused_until FROM sites WHERE name = ?", (site,))

@@ -573,8 +573,9 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
     def what_searches_bring():
         """Ce que chaque recherche a rapporté en 30 jours : {recherche: {site: {found, good, since}}}. Une bonne
         affaire est « à acheter » ou « à négocier », comme dans la liste."""
+        days = min(30, int(current_config()["storage"].get("seen_retention_days") or 30))  # au-delà : effacées
         with database() as db:
-            searches, items = db.found_by_search(), db.search(status="analyzed")
+            searches, items = db.found_by_search(days), db.search(status="analyzed", days=days)
         prepare(items)
         good = Counter((item.get("source"), item.get("query")) for item in items
                        if item["rank"]["verdict"] in (BUY, BARGAIN))
@@ -851,8 +852,8 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
             ad = db.ad_data(uid)
         if ad is None:
             return jsonify(image=None), 404
-        if ad.get("image") is not None and not _image_retry_due(ad):  # déjà connue ("" = aucune)
-            return jsonify(image=ad["image"] or None)
+        if demo or (ad.get("image") is not None and not _image_retry_due(ad)):  # déjà connue ("" = aucune)
+            return jsonify(image=ad.get("image") or None)
         image = fetch_image(ad.get("url") or "")  # requête réseau : base fermée pendant l'attente
         with database() as db:
             db.set_image(uid, image)

@@ -2,6 +2,8 @@ import itertools
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
+import pytest
+
 from dealsniper.config import load_config
 
 
@@ -217,6 +219,9 @@ def test_what_each_search_brings(client):
     results = c.get("/api/searches/results").get_json()["results"]
     assert {q: (r["ebay"]["found"], r["ebay"]["good"]) for q, r in results.items()} \
         == {"dell latitude": (3, 1), "surface pro": (0, 0)}
+    with Database(data_dir() / "dealsniper.db") as db:
+        db.reset()  # annonces oubliées : aucune recherche ne passe pour inutile
+    assert c.get("/api/searches/results").get_json()["results"] == {}
 
 
 def test_site_health_records_and_clears_error(tmp_path):
@@ -368,7 +373,7 @@ def test_favorites_view_ignores_the_period(client):
     assert [a["uid"] for a in favs] == ["ebay:100000000001"]
 
 
-def test_demo_mode_never_reaches_the_outside(client):
+def test_demo_mode_never_reaches_the_outside(client, monkeypatch):
     """Mode démo : pas de passage, de recherche, de vérification, de notification ni d'IA (fausses données)."""
     from dealsniper.web.app import create_app
 
@@ -377,6 +382,8 @@ def test_demo_mode_never_reaches_the_outside(client):
                  "/api/ads/ebay:100000000001/market-analysis", "/api/ads/ebay:100000000001/questions"):
         resp = demo.post(path, json={"query": "x", "uids": ["ebay:100000000001"]})
         assert resp.status_code == 409 and "démo" in resp.get_json()["error"], path
+    monkeypatch.setattr("dealsniper.web.preview.fetch_image", lambda url: pytest.fail(f"page demandée : {url}"))
+    assert demo.get("/api/image/ebay:100000000001").get_json() == {"image": None}
     assert demo.get("/api/status").get_json()["demo"] is True
     assert demo.post("/api/ads/ebay:100000000001/mark", json={"favorite": True}).status_code == 200  # local : ok
 
