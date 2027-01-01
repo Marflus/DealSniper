@@ -19,7 +19,7 @@ import re
 from functools import lru_cache
 from typing import Any
 
-from .catalog import known_model
+from .described import model_of
 from .utils.products import accessory_kind
 from .utils.text import first_keyword, tidy
 
@@ -483,17 +483,16 @@ def _custom_rows(config: dict[str, Any] | None) -> tuple[Row, ...]:
     return tuple(extra)
 
 
-def reference_price(title: str, config: dict[str, Any] | None = None) -> tuple[int, int] | None:
-    """Fourchette (bas, haut) en € du modèle cité dans le titre ; None pour un jeu, un accessoire, une pièce
-    ou un modèle absent de la table."""
-    return _lookup(title, _custom_rows(config))
+def reference_price(title: str, config: dict[str, Any] | None = None, description: str = "") -> tuple[int, int] | None:
+    """Fourchette (bas, haut) en € du modèle vendu ; None pour un jeu, un accessoire, une pièce ou un modèle absent de
+    la table."""
+    return _lookup(title, model_of(title, description) or "", _custom_rows(config))
 
 
 @lru_cache(maxsize=8192)  # l'interface redemande sans cesse les mêmes titres
-def _lookup(title: str, custom: tuple[Row, ...]) -> tuple[int, int] | None:
+def _lookup(title: str, model: str, custom: tuple[Row, ...]) -> tuple[int, int] | None:
     if accessory_kind(title):
         return None
-    model = known_model(title) or ""
     if custom:
         # Le modèle reconnu s'ajoute au titre : « Lenovo T480 i5 » (sans « thinkpad ») répond aussi à « thinkpad t480 ».
         text = re.sub(r"(\d)(go|gb|to|tb)\b", r"\1 \2", f"{tidy(title)} {model}")  # « 512GB » → « 512 gb »

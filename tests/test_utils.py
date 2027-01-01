@@ -93,3 +93,8 @@ def test_leboncoin_shipping_and_brand_from_the_list():
     item = {"body": "", "attributes": [{"key": "condition", "value_label": "Bon état"},
                                        {"key": "home_appliance_brand", "value_label": "Dyson"}]}
     assert _item_description(item) == "État : Bon état | Marque : Dyson"
+    phone = {"body": "Vendu avec sa boîte", "attributes": [
+        {"key": "phone_brand", "value_label": "Apple"}, {"key": "phone_model", "value_label": "iPhone 13 Pro"},
+        {"key": "phone_memory", "value_label": "128 Go"}, {"key": "phone_color", "value_label": "Bleu"}]}
+    assert _item_description(phone) == ("Marque : Apple | Modèle : iPhone 13 Pro | Stockage : 128 Go | "
+                                        "Vendu avec sa boîte")

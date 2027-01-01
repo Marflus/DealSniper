@@ -12,7 +12,7 @@ Un modèle absent d'ici reste reconnu par la règle générale de market.model_k
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from functools import lru_cache
 
 from .utils.products import matches_all, query_variants, query_words, same_model
@@ -38,7 +38,8 @@ _KNOWN_THINKPAD = {letter + n for letter, numbers in _THINKPADS.items() for n in
 
 # Génération non dite : le processeur la donne (« T14 i5-1135G7 » est un Gen 2, « X1 Carbon i5-8265U » un Gen 7).
 _CPU_SERIES = re.compile(r"\b(?:i[3579] ?)?(1[0-3])\d{2,3}(?:u|p|g\d)\b|\bi[3579] ?(1[0-3])\d{2,3}\b|"
-                         r"\b(?:i[3579] ?)?([4-8])\d(\d)\du\b|\bi[3579] (?:de )?(\d{1,2})(?:e|eme|th) gen")
+                         r"\b(?:i[3579] ?)?([4-8])\d(\d)\du\b|\bi[3579] (?:de )?(\d{1,2})(?:e|eme|th) gen|"
+                         r"\bi[3579] gen(?:eration)? ?(\d{1,2})\b")
 _GEN_BY_CPU = {
     "e": {"10": 1, "11": 2, "12": 4, "13": 5, "4": 2, "5": 3},                      # E14, E15 (4 et 5 : Ryzen)
     "x1": {"5": 3, "6": 4, "7": 5, "8": 6, "10": 8, "11": 9, "12": 10, "13": 11},   # X1 Carbon
@@ -48,8 +49,9 @@ _GEN_BY_CPU = {
 
 def _gen(text: str, after: int, width: int = 34) -> int:
     """« gen 3 », « G3 », « 3e génération » juste après la position donnée → 3, sinon 0."""
-    m = re.search(r"\b(?:gen(?:eration)? ?|g)(\d{1,2})i?\b|(?<!i\d )(?<!i\d de )\b(\d{1,2})(?:e|eme|th|nd|rd|st)? "
-                  r"gen(?:eration)?\b", text[after:after + width])
+    m = re.search(r"(?<!i\d )\b(?:gen(?:eration)? ?|g)(\d{1,2})i?\b|"
+                  r"(?<!i\d )(?<!i\d de )\b(\d{1,2})(?:e|eme|th|nd|rd|st)? gen(?:eration)?\b",
+                  text[after:after + width])
     number = int(m.group(1) or m.group(2)) if m else 0
     return number if number <= 14 else 0
 
@@ -60,11 +62,15 @@ def _gen_by_cpu(text: str, family: str = "") -> int:
         return 0
     if family == "x1" and m.group(3) == "8" and m.group(4) == "6":
         return 7  # i5-8265U ; le Gen 6 a un i5-8250U
-    return _GEN_BY_CPU[family].get(m.group(1) or m.group(2) or m.group(3) or m.group(5), 0)
+    return _GEN_BY_CPU[family].get(m.group(1) or m.group(2) or m.group(3) or m.group(5) or m.group(6), 0)
 
 
 def _with_gen(name: str, number: int) -> str:
     return f"{name} gen {number}" if number else name
+
+
+# « Carte NVIDIA T500 », « bureau PC 120 x 220 » : ni ThinkPad T500, ni ThinkPad X220.
+_NOT_A_THINKPAD = re.compile(r"\b(?:nvidia|quadro) [tp]\d+$|\d ?(?:cm )?x \d+$")
 
 
 def _thinkpad(m: Match, text: str) -> str | None:
@@ -75,10 +81,15 @@ def _thinkpad(m: Match, text: str) -> str | None:
         return None
     if "thinkstation" in text or "thinkcentre" in text:
         return None
+    if not named and _NOT_A_THINKPAD.search(text[:m.end()]):
+        return None
     # À partir du T14 / X13 / E14, le numéro ne change plus : c'est la génération qui fait le prix.
     generation = 0
     if number in ("13", "14", "15", "16"):
-        generation = _gen(text, m.end()) or _gen_by_cpu(text, "e" if family == "e" else "")
+        line = "e" if family == "e" else ""
+        generation = _gen(text, m.end()) or _gen_by_cpu(text, line)
+        if generation >= 8:  # « T14 11e génération » : celle du processeur
+            generation = _GEN_BY_CPU[line].get(str(generation), 0)
     elif family + number == "p1":
         generation = _gen(text, m.end())
     return _with_gen(f"thinkpad {family}{number}{suffix}", generation)
@@ -115,7 +126,10 @@ def _year(text: str) -> str:
                  if not _NOT_ITS_YEAR.search(text[max(0, m.start() - 30):m.start()])), "")
 
 
-# Numéro gravé sous l'appareil → modèle ; s'il en désigne plusieurs, le plus ancien, par prudence.
+# Numéro gravé sous l'appareil, fabriqué plusieurs années de suite : il ne dit que la gamme (et l'écran).
+_APPLE_LINES = {"a1369": "air", "a1370": "air", "a1465": "air", "a1466": "air", "a1278": "pro", "a1425": "pro",
+                "a1286": "pro 15", "a1398": "pro 15"}
+# Celui-ci dit le modèle ; s'il en désigne plusieurs, le plus ancien, par prudence.
 _APPLE_NUMBERS = {number: name for name, numbers in {
     "macbook 2015": "a1534",
     "macbook air 2018": "a1932", "macbook air 2020": "a2179", "macbook air m1": "a2337",
@@ -130,6 +144,7 @@ _APPLE_NUMBERS = {number: name for name, numbers in {
     "ipad air 3": "a2152 a2123 a2153 a2154", "ipad air 4": "a2316 a2324 a2325 a2072", "ipad air 5": "a2588 a2589 a2591",
     "ipad mini 4": "a1538 a1550", "ipad mini 5": "a2133 a2124 a2125 a2126", "ipad mini 6": "a2567 a2568 a2569",
 }.items() for number in numbers.split()}
+APPLE_NUMBERS = (*_APPLE_NUMBERS, *_APPLE_LINES)
 _APPLE_NUMBER = re.compile(r"\b(a\d{4})\b")
 # Depuis 2021, plus aucun MacBook à processeur Intel : l'année donne la puce.
 _CHIP_BY_YEAR = {"air 2022": "m2", "air 2023": "m2", "air 2024": "m3", "air 2025": "m4", "pro 2021": "m1 pro",
@@ -139,16 +154,26 @@ _BIG_SCREEN = re.compile(r"(?<!ram )(?<!memoire )(?<!os )(?<!i[3579] )\b(1[567])
 _BIG_SCREEN_NAMED = re.compile(r"\b(1[567])(?:[.,]\d)? ?(?:pouces?|inch|p\b)")
 
 
+def _screen(text: str, after: int) -> str:
+    """Taille d'écran d'un Mac : « 16 pouces », ou le nombre qui suit son nom ; ailleurs, « 16 » est la mémoire."""
+    m = re.match(r" (?:20\d\d )?(1[3-7])(?:[.,]\d)?\b(?! ?(?:go|gb|g\b|to|ram|ddr))", text[after:]) \
+        or re.search(r"\b(1[3-7])(?:[.,]\d)? ?(?:pouces?|inch)", text)
+    return m.group(1) if m else ""
+
+
 def _macbook(m: Match, text: str) -> str | None:
-    line = m.group(1) or ""
     number = _APPLE_NUMBER.search(text)
     engraved = _APPLE_NUMBERS.get(number.group(1), "") if number else ""
+    named, _, large = _APPLE_LINES.get(number.group(1), "").partition(" ") if number else ("", "", "")
+    line = m.group(1) or named
     year = _year(text)
     chip = re.search(r"\bm([1-6])(?: (pro|max|ultra))?\b", text)
     if chip:  # la puce fait le prix : « MacBook Air 2020 » existe en Intel et en M1
         variant = chip.group(2) or ""
         if line == "air" or re.search(r"\b13(?:[.,]3)?\b(?! ?(?:go|gb))", text):
             line, variant = line or "pro", ""  # « MacBook M1 Pro 13 pouces » : un MacBook Pro à puce M1
+        elif not variant and _screen(text, m.end()) in (("14", "16") if chip.group(1) in "12" else ("16",)):
+            variant = "pro"  # 14 pouces M1 ou M2, ou 16 pouces : toujours une puce Pro ou Max
         line = line or ("pro" if variant else "air")
         return f"macbook {line} m{chip.group(1)}{' ' + variant if variant else ''}"
     if re.search(r" m\d", engraved):  # « MacBook Air A2337 2020 » : la puce est connue, l'année ne la dit pas
@@ -161,7 +186,7 @@ def _macbook(m: Match, text: str) -> str | None:
     size = ""
     if line == "pro":  # 15 et 16 pouces : i7 et 16 Go d'office, un tiers plus chers
         big = _BIG_SCREEN_NAMED.search(text) or _BIG_SCREEN.search(text)
-        size = big.group(1) if big else engraved[len("macbook pro 2018 "):]
+        size = big.group(1) if big else engraved[len("macbook pro 2018 "):] or large
     return " ".join(filter(None, ("macbook", line, year, size)))
 
 
@@ -202,7 +227,7 @@ def _ipad(m: Match, text: str) -> str | None:
     if screen:
         rest = re.sub(rf"\b{screen.group(1)}\b", " ", rest)
     rank = re.search(r"\b(\d{1,2})(?:e|eme|ere|th|nd|rd|st)?(?: ?gen(?:eration)?)?\b(?![.]\d)"
-                     r"(?! ?(?:go|gb|pouces|p\b))", rest)
+                     r"(?! ?(?:go|gb|pouces|p\b|mois|ans?\b|jours?|euros?))", rest)
     detail = chip.group(1) if chip else rank.group(1) if rank and int(rank.group(1)) <= 11 else _year(tail)
     if not detail and not size:
         return None
@@ -210,8 +235,14 @@ def _ipad(m: Match, text: str) -> str | None:
     return " ".join(p for p in ("ipad", family, size, detail) if p)
 
 
-def _iphone(m: Match, text: str) -> str:
+# « iPhone, 6 mois de garantie », « iPad, 10 euros de port » : pas son numéro.
+_A_COUNT = re.compile(r" ?(?:mois|ans?|jours?|euros?|coques?|cables?|photos?|verres?)\b")
+
+
+def _iphone(m: Match, text: str) -> str | None:
     number, variant = m.group(1), re.sub(r" ?\+", " plus", m.group(2) or "").strip()
+    if _A_COUNT.match(text[m.end():]):
+        return None
     if number == "se":  # « SE 2020 », « SE 2 », « SE 3e génération »
         year = _year(text)
         rank = re.match(r" ([1-3])(?:e|eme|ere|re|nd|rd|st)?\b(?! ?(?:go|gb|x\b))", text[m.end():])
@@ -328,8 +359,12 @@ def _hp_number(m: Match, text: str) -> str | None:
     return f"{family} {number} {generation}{_mini(text) if family.endswith('desk') else ''}"
 
 
+# « Mini tour », « mini DisplayPort » : ni l'un ni l'autre ne dit que le PC est un mini PC.
+_SMALL = r"mini(?! (?:tours?|tower|display\w*|dp|hdmi|jack))|micro(?! (?:tours?|tower|sd|atx))|mff|tiny"
+
+
 def _mini(text: str) -> str:
-    return " mini" if re.search(r"\b(?:mini|dm|micro|mff|tiny)\b", text) else ""
+    return " mini" if re.search(rf"\b(?:{_SMALL}|dm)\b", text) else ""
 
 
 def _hp_desktop(m: Match, text: str) -> str | None:
@@ -340,8 +375,8 @@ def _hp_desktop(m: Match, text: str) -> str | None:
 def _dell_number(family: str, digits: str = r"\d{4}") -> Callable[[Match, str], str | None]:
     def key(m: Match, text: str) -> str | None:
         # « Latitude E7470 » et « Latitude 7470 » : le même PC
-        found = re.search(rf"\b[em]?({digits})\b(?! ?(?:go|gb|mah|mhz))", text[m.end():m.end() + 30]) \
-            or re.search(rf"\b[em]?({digits})\b(?! ?(?:go|gb|mah|mhz))", text[max(0, m.start() - 12):m.start()])
+        found = re.search(rf"\b[em]?({digits})\b(?! ?(?:go|gb|mah|mhz|dpi))", text[m.end():m.end() + 30]) \
+            or re.search(rf"\b[em]?({digits})\b(?! ?(?:go|gb|mah|mhz|dpi))", text[max(0, m.start() - 12):m.start()])
         if not found or found.group(1) in {str(y) for y in range(2008, 2030)}:
             return None
         return f"{family} {found.group(1)}{_micro(text) if family == 'optiplex' else ''}"
@@ -354,7 +389,7 @@ _OPTIPLEX = "30[4-9]0|50[4-9]0|70[1-9]0|90[12]0"
 
 
 def _micro(text: str) -> str:
-    return " micro" if re.search(r"\b(?:micro|mff|mini|tiny|usff)\b", text) else ""
+    return " micro" if re.search(rf"\b(?:{_SMALL}|usff)\b", text) else ""
 
 
 def _surface(m: Match, text: str) -> str:
@@ -382,10 +417,22 @@ def _sonos(m: Match, text: str) -> str:
 
 def _bose_number(m: Match, text: str) -> str | None:
     """« Casque Bose 700 », « Bose NC 700 » : le casque ; la barre de son 700 a son propre prix."""
+    if re.match(r" euros?\b", text[m.end():]):
+        return None  # « Casque Bose, valeur 700 € »
     if re.search(r"\b(?:sound ?bar|barre)\b", text):
         return f"bose soundbar {m.group(1)}"
     return None if m.group(1) != "700" or re.search(r"\b(?:module|bass|caisson|surround|enceintes?)\b", text) \
         else "bose 700"
+
+
+# Numéro sous le manche d'un Dyson : le vendeur qui ne connaît pas son modèle le recopie.
+_DYSONS = {number: name for name, numbers in {
+    "v6": "sv03 sv05 sv06 sv07 sv09", "v7": "sv11", "v8": "sv10 sv25", "v10": "sv12 sv27", "v11": "sv14 sv17 sv28",
+    "v15": "sv22 sv47"}.items() for number in numbers.split()}
+
+
+def _dyson_number(m: Match, text: str) -> str | None:
+    return f"dyson {_DYSONS[m.group(1)]}" if m.group(1) in _DYSONS else None
 
 
 def _marshall(m: Match, text: str) -> str | None:
@@ -431,7 +478,7 @@ def _galaxy(m: Match, text: str) -> str:
 _NINEBOT = re.compile(r"\b(g30|g2|g65|es[1-4]|e2[25]|e45|f2[05]?|f[34]0|f65|zt3|gt[123]|d[1-4][08]|p65|p100)"
                       r"[a-z]{0,3}\b")
 _XIAOMI = re.compile(r"\b(?:m365 )?(pro ?[24]?|m365|1s|essential|elite|[345](?: (?:pro|lite|ultra|go|max|plus))?)\b"
-                     r"(?! ?(?:km|ans?|mois|ah|v|w|h|roues?|pneus?|vitesses?)\b)")
+                     r"(?! ?(?:km|ans?|mois|ah|v|w|h|vitesses?)\b)")
 
 
 def _scooter(m: Match, text: str) -> str | None:
@@ -444,7 +491,7 @@ def _scooter(m: Match, text: str) -> str | None:
     found = _XIAOMI.search(text[m.start():]) if scooter else None
     if not found:
         return None
-    name = found.group(1).replace("pro2", "pro 2")
+    name = found.group(1).strip().replace("pro2", "pro 2")
     return f"trottinette xiaomi {name}" if name != "pro" else "trottinette xiaomi m365 pro"
 
 
@@ -470,8 +517,11 @@ def _fixed(template: str) -> Callable[[Match, str], str | None]:
     return key
 
 
+_BEFORE, _AFTER = r"(?<![a-z0-9])", r"(?![a-z0-9])"  # un nom entier : « t480 » n'est pas dans « rt4800 »
+
+
 def _rule(pattern: str, key: Callable[[Match, str], str | None]) -> Rule:
-    return re.compile(r"(?<![a-z0-9])(?:" + pattern + r")(?![a-z0-9])"), key
+    return re.compile(f"{_BEFORE}(?:{pattern}){_AFTER}"), key
 
 
 RULES: list[Rule] = [
@@ -486,7 +536,7 @@ RULES: list[Rule] = [
     _rule(r"thinkcentre neo (\d{2}[a-z])", _fixed("thinkcentre neo {1}")),
     # --- Dell
     _rule(r"latitude", _dell_number("latitude")),
-    _rule(r"precision", _dell_number("precision")),
+    _rule(r"(?<!haute )(?<!grande )(?<!de )precision", _dell_number("precision")),  # « souris haute précision 3200 »
     _rule(r"optiplex", _dell_number("optiplex", r"\d{3,4}")),
     _rule(r"xps", _dell_number("dell xps", r"9\d{3}")),
     _rule(rf"dell (?:pro )?e?({_LATITUDES})", lambda m, text: f"latitude {m.group(1).lstrip('e')}"),
@@ -560,6 +610,7 @@ RULES: list[Rule] = [
     # --- maison
     _rule(r"dyson (?:\w+ ){0,3}?(v ?\d{1,2}|dc ?\d{2}|airwrap|supersonic|airstrait|corrale|360 \w+|[aht]p?m?\d{2})",
           lambda m, text: "dyson " + re.sub(r"^(v|dc) ", r"\1", m.group(1))),
+    _rule(r"dyson (?:\w+ ){0,3}?(sv\d\d)", _dyson_number),
     _rule(r"roborock (s\d{1,2}|q\d{1,2}|e\d|qrevo)(?: (maxv ultra|pro ultra|maxv|max|pure|pro|plus|\+))?",
           _fixed("roborock {1} {2}")),
     _rule(r"roomba (\d{3}|[ijse]\d)(\+)?", _fixed("roomba {1} {2}")),
@@ -587,26 +638,39 @@ RULES: list[Rule] = [
 ]
 
 
-# Où commence un nom que l'une des règles connaît : une seule lecture du titre, au lieu d'une par règle.
-_ANY_MODEL = re.compile(r"(?=" + "|".join(re.sub(r"\?P<\w+>", "?:", pattern.pattern) for pattern, _ in RULES) + ")")
+# Où commence un nom que l'une des règles connaît : une seule lecture du titre, au lieu d'une par règle. Le début de
+# mot, commun à toutes, n'est vérifié qu'une fois : cinq fois plus rapide.
+_NAMES = "|".join(re.sub(r"\?P<\w+>", "?:", pattern.pattern[len(_BEFORE):-len(_AFTER)]) for pattern, _ in RULES)
+_ANY_MODEL = re.compile(f"{_BEFORE}(?=(?:{_NAMES}){_AFTER})")
 _PUNCTUATION = re.compile(r"[^a-z0-9+.]+|\.(?!\d)")
+
+
+def bare(text: str) -> str:
+    """Ponctuation retirée d'un texte déjà passé par `tidy` : « play:1 » → « play 1 », « 840-g5 » → « 840 g5 »."""
+    return " ".join(_PUNCTUATION.sub(" ", text.replace("€", " euros ")).split())
 
 
 @lru_cache(maxsize=4096)
 def flat(title: str) -> str:
-    """Titre normalisé, noms remis au propre, ponctuation retirée : « Play:1 » → « play 1 », « 840-G5 » → « 840 g5 »."""
-    return " ".join(_PUNCTUATION.sub(" ", tidy(title)).split())
+    """Titre normalisé, noms remis au propre, ponctuation retirée."""
+    return bare(tidy(title))
+
+
+def models_in(text: str) -> Iterator[tuple[int, str]]:
+    """(position, clé) de chaque modèle cité dans un texte déjà remis au propre par `flat`, dans l'ordre."""
+    end = 0
+    for start in (m.start() for m in _ANY_MODEL.finditer(text)):
+        for pattern, key in RULES if start >= end else ():  # « nintendo new 3ds » : pas aussi « 3ds »
+            if (m := pattern.match(text, start)) and (name := key(m, text)):
+                yield start, name
+                end = m.end()
+                break
 
 
 @lru_cache(maxsize=16384)  # le même titre est demandé par le filtre, la cote, le repère et le classement
 def known_model(title: str) -> str | None:
     """Clé du premier modèle connu cité dans le titre, sinon None."""
-    text = flat(title)
-    for start in _ANY_MODEL.finditer(text):
-        for pattern, key in RULES:
-            if (m := pattern.match(text, start.start())) and (name := key(m, text)):
-                return name
-    return None
+    return next((name for _, name in models_in(flat(title))), None)
 
 
 @lru_cache(maxsize=1024)
@@ -614,13 +678,14 @@ def _query(query: str) -> list[tuple[list[str], str | None]]:
     return [(query_words(variant), known_model(variant)) for variant in query_variants(query)]
 
 
-def search_targets(query: str, title: str) -> bool:
+def search_targets(query: str, title: str, model: str | None = None) -> bool:
     """Cette recherche vise-t-elle ce titre ? Tous ses mots, ou le même modèle écrit autrement : « sony wh-1000xm4 » et
-    « Casque Sony WH1000XM4 », « optiplex micro » et « Dell OptiPlex 7060 MFF »."""
-    found = known_model(title)
-    text = f"{title} {found}" if found else title
-    return any(same_model(model, found) if model and found else matches_all(text, words)
-               for words, model in _query(query))
+    « Casque Sony WH1000XM4 », « optiplex micro » et « Dell OptiPlex 7060 MFF ». `model` : celui que dit la description
+    d'un titre vague ; « macbook air 2020 » et « macbook air m1 » visent tous deux « MacBook Air 2020 », puce M1."""
+    found = [name for name in dict.fromkeys((known_model(title), model)) if name]
+    text = " ".join((title, *found))
+    return any(any(same_model(wanted, name) for name in found) if wanted and found else matches_all(text, words)
+               for words, wanted in _query(query))
 
 
 _LOT_RE = re.compile(r"\blot (?:de |d')?(\d{1,2})\b(?! ?(?:go|gb|to|cm|mm|pouces|w|v|ah)\b)|^(\d{1,2}) ?x (?=[a-z])|"

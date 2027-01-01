@@ -12,6 +12,7 @@ from typing import Any
 from .catalog import quantity
 from .config import env
 from .costs import cap_score, cost_of, max_buy, net_margin, price_ratio
+from .described import told_model
 from .models import Ad
 from .parts import configured, memory_prices, part_prices, repair_cost, stated_fault
 from .reference import reference_price
@@ -143,18 +144,20 @@ def format_ad(idx: int, ad: Ad, max_chars: int, config: dict[str, Any] | None = 
     elif cost and cost.fees:  # Vinted, leboncoin livré : frais ajoutés au paiement
         price += f" (≈ {cost.total:.0f} € tout compris)"
     parts = [f"#{idx} [{ad.category or '?'}] {ad.title}", price]
+    if told := told_model(ad.title, ad.description):  # la description, abrégée ici, ne le dit peut-être plus
+        parts.append(f"modèle : {told}")
     if ad.signals:
         parts.append("signaux: " + ", ".join(ad.signals))
     if ad.seller_summary:
         parts.append(f"vendeur: {ad.seller_summary}")
     if ad.market:
         parts.append(_quote_text(ad))
-    if (not ad.market or ad.market.get("truncated")) and (ref := reference_price(ad.title, config)):
+    if (not ad.market or ad.market.get("truncated")) and (ref := reference_price(ad.title, config, ad.description)):
         units = quantity(ad.title) or 1
         each = " l'unité" if units > 1 else ""
         more = _for_this_one(ref[1], configured(ad.title, ad.description, ref[1] * units) / units)
         parts.append(f"repère {ref[0]}-{ref[1]} €{each} en état de marche{more}")
-    if known := part_prices(ad.title, stated_fault(f"{ad.title}. {ad.description[:400]}")):
+    if known := part_prices(ad.title, stated_fault(f"{ad.title}. {ad.description[:400]}"), ad.description):
         parts.append("pièces : " + ", ".join(f"{part} {low}-{high} €" for part, (low, high) in known.items()))
     description = truncate(ad.description.replace(ad.title, "").strip(), max_chars)
     if description:
@@ -241,7 +244,7 @@ def typical_value(ai_value: float, ad: Ad, config: dict[str, Any] | None = None)
         low = QUOTE_FLOOR * low if solid else 0.0
         source = "cote"
     else:
-        ref = reference_price(ad.title, config)
+        ref = reference_price(ad.title, config, ad.description)
         units = quantity(ad.title) or 1
         low, high = (scale(ref[0] * units)[0], scale(ref[1] * units)[1]) if ref else (0.0, 0.0)
         source = "repère" if ref else "cote"
@@ -270,12 +273,12 @@ def _raised_score(score: int, ratio: float) -> int:
     return max(score, 7 if ratio <= 1 else 5 if ratio <= 1.25 else score)
 
 
-def _repair(analysis: dict[str, Any], title: str) -> float:
+def _repair(analysis: dict[str, Any], title: str, description: str) -> float:
     """Coût des pièces annoncé par l'IA, ramené dans les vrais prix (jamais 0 pour une réparation)."""
     piece = float(analysis.get("cout_piece_estime") or 0)
     if analysis.get("type_affaire") != "reparation":
         return piece
-    return repair_cost(piece, title, str(analysis.get("panne_probable") or ""))
+    return repair_cost(piece, title, str(analysis.get("panne_probable") or ""), description)
 
 
 def make_realistic(analysis: dict[str, Any], ad: Ad, haircut: float = 0.9,
@@ -289,7 +292,7 @@ def make_realistic(analysis: dict[str, Any], ad: Ad, haircut: float = 0.9,
       trop cher même en négociant, 4/10 au plus.
     """
     ai_value, ai_piece = analysis["valeur_revente_estimee"], analysis["cout_piece_estime"]
-    piece = _repair(analysis, ad.title)
+    piece = _repair(analysis, ad.title, ad.description)
     typical, source = typical_value(ai_value, ad, config)
     resale = round(typical * haircut, 2)
     limit = max_buy(typical, piece)
@@ -328,7 +331,7 @@ def revalue(analysis: dict[str, Any] | None, item: dict[str, Any],
             resale = round(typical * float(((config or {}).get("analyzer") or {}).get("resale_haircut", 0.9)), 2)
             gained = resale - float(analysis.get("valeur_revente_estimee") or 0)
             out.update(valeur_typique=round(typical, 2), valeur_revente_estimee=resale, source_revente=source)
-    piece = _repair(analysis, str(item.get("title") or ""))
+    piece = _repair(analysis, str(item.get("title") or ""), str(item.get("description") or ""))
     spent = piece - float(analysis.get("cout_piece_estime") or 0)
     if not gained and not spent:
         return analysis

@@ -30,7 +30,7 @@ function triageCard(ad) {
   return `<div class="t-ad" data-uid="${esc(ad.uid)}" ${ad.image == null ? "data-need-image" : ""}>
       <div class="t-photo thumb">${ad.image ? photo(ad.image) : noPhoto}${dropBadge(ad)}<span class="t-swipe"></span></div>
       <div class="t-info">
-        <h3>${tagsOf(ad)}${esc(ad.title)}</h3>
+        <h3>${titleOf(ad)}</h3>
         ${siteLine(ad)}
         ${statsBlock(ad)}
         ${ad.status === "rejected" ? cardAdvice(ad) : verdictBlock(ad.rank)}

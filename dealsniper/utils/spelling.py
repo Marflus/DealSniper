@@ -45,6 +45,11 @@ _HABITS = tuple((clue, re.compile(pattern), right) for clue, pattern, right in (
     ("mac pro", r"(?<![a-z])mac pro(?=.*(?:pouces|retina|touch ?bar|clavier|ecran|\bm\d\b|\b1[356]\b(?! ?go)))",
      "macbook pro"),                                                                          # « Mac Pro 13 pouces »
 ))
+# « AirPods Pro deuxième génération », « iPad Pro 1re génération » : le rang en chiffres, écrit d'une seule façon.
+_RANKS = {word: f"{rank}e" for rank, words in enumerate((
+    "premiere 1re 1ere", "deuxieme seconde 2nde 2de", "troisieme", "quatrieme", "cinquieme", "sixieme", "septieme",
+    "huitieme", "neuvieme", "dixieme", "onzieme"), 1) for word in words.split()}
+_RANK = re.compile(rf"(?<![a-z0-9])({'|'.join(_RANKS)})(?= gen)")
 # « Vends Play 4 » : la console, sauf pour une enceinte Sonos Play:5.
 _PLAY = re.compile(r"(?<![a-z0-9])play (?=[2-5](?![\d.,]))")
 _SPEAKER = re.compile(r"sonos|enceinte|speaker|haut.parleur")
@@ -95,4 +100,6 @@ def respell(text: str) -> str:
     for clue, pattern, right in _HABITS:
         if clue in text:
             text = pattern.sub(right, text)
+    if " gen" in text:
+        text = _RANK.sub(lambda m: _RANKS[m[1]], text)
     return _PLAY.sub("ps", text) if "play " in text and not _SPEAKER.search(text) else text

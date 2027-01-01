@@ -884,3 +884,89 @@ def test_details_are_read_for_the_best_scored_then_rescored(monkeypatch, config)
     assert set(site.details) == {"ebay:100000000001", "ebay:100000000003"}
     assert any("oxyde" in (r["reason"] or "") for r in rejected)
     assert stats["analysées"] == 1
+
+
+# --- modèle donné par la description seule -----------------------------------------
+class VagueSite(Site):
+    """« PC portable Lenovo » dans la liste ; le modèle n'est que dans la fiche."""
+    name = "vague"
+
+    def __init__(self, config, **cfg):
+        super().__init__(cfg, config)
+
+    async def list_recent(self, http):
+        return [Ad(title="PC portable Lenovo", url="https://www.ebay.fr/itm/200000000001", source="ebay", price=90),
+                Ad(title="Ordinateur portable", url="https://www.ebay.fr/itm/200000000002", source="ebay", price=95)]
+
+    async def fetch_detail(self, http, ad):
+        model = "T480" if "Lenovo" in ad.title else "T440"
+        ad.description = f"Lenovo ThinkPad {model}, i5, 8 Go, SSD 256 Go, très bon état"
+        return ad
+
+
+@pytest.mark.parametrize("after_scoring", [False, True])
+def test_the_description_gives_the_model_and_its_quote(monkeypatch, config, after_scoring):
+    """Fiche lue : la cote est celle du modèle décrit, et le prix y reste au passage suivant, où la liste ne donne de
+    nouveau que le titre."""
+    from dealsniper.market import Market
+
+    noted = []
+
+    def analyze(ads, cfg, budget, should_stop=None):
+        noted.extend((ad.title, (ad.market or {}).get("model")) for ad in ads)
+        return fake_analyze(ads, cfg, budget, should_stop)
+
+    monkeypatch.setattr(engine.analyzer, "analyze", analyze)
+
+    async def go():
+        db = Database(data_dir() / "vague.db")
+        for model, price in (("t480", 220), ("t440", 90)):
+            await db.record_prices([(f"{model}-{i}", f"thinkpad {model}", price, 1, "ebay", 0) for i in range(20)])
+        site = VagueSite(config, fetch_details=True, **({"max_details": 5} if after_scoring else {}))
+        async with client() as http:
+            eng = engine.Engine(config, db, http, market=Market(db, config))
+            for _ in range(2):
+                await eng.process(site)
+        ads = {ad["title"]: ad for ad in db.search()}
+        prices = {model: [price for price, _ in await db.price_rows(f"thinkpad {model}", 30)]
+                  for model in ("t480", "t440")}
+        db.close()
+        return ads, prices
+
+    ads, prices = asyncio.run(go())
+    assert ads["PC portable Lenovo"]["market"]["model"] == "thinkpad t480"
+    assert 90 in prices["t480"] and 95 in prices["t440"]  # chaque prix compte pour le modèle décrit
+    # Un T440 à 95 € pour une cote de 90 € : écarté dès sa description lue, sans payer l'IA (une fois de plus).
+    assert "marge impossible selon la cote" in ads["Ordinateur portable"]["reason"]
+    by_title = [("PC portable Lenovo", None), ("Ordinateur portable", None)] if after_scoring else []
+    assert noted == [*by_title, ("PC portable Lenovo", "thinkpad t480")]
+
+
+@pytest.mark.parametrize("after_scoring", [False, True])
+def test_a_fault_read_in_the_description_stays_out_of_the_quote(monkeypatch, config, after_scoring):
+    """« Écran HS » n'est que dans la fiche : le prix ne redevient pas celui d'un T480 qui marche au passage suivant."""
+    from dealsniper.market import Market
+
+    monkeypatch.setattr(engine.analyzer, "analyze", fake_analyze)
+
+    class Faulty(VagueSite):
+        async def list_recent(self, http):
+            return [Ad(title="ThinkPad T480", url="https://www.ebay.fr/itm/200000000003", source="ebay", price=60)]
+
+        async def fetch_detail(self, http, ad):
+            ad.description = "Écran HS, le reste fonctionne"
+            return ad
+
+    async def go():
+        db = Database(data_dir() / "panne.db")
+        site = Faulty(config, fetch_details=True, **({"max_details": 5} if after_scoring else {}))
+        working = []
+        async with client() as http:
+            eng = engine.Engine(config, db, http, market=Market(db, config))
+            for _ in range(2):
+                await eng.process(site)
+                working.append([price for price, _ in await db.price_rows("thinkpad t480", 30)])
+        db.close()
+        return working
+
+    assert asyncio.run(go()) == [[], []]

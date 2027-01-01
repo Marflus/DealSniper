@@ -82,10 +82,12 @@ def _item_description(item: dict[str, Any]) -> str:
     for attr in item.get("attributes") or []:
         if isinstance(attr, dict) and attr.get("key") and attr.get("value_label"):
             key = str(attr["key"])
-            # « home_appliance_brand », « computer_brand »… : la marque, quel que soit le rayon
-            attrs["brand" if key.endswith("_brand") and "brand" not in attrs else key] = str(attr["value_label"])
+            # « home_appliance_brand », « phone_model »… : la marque et le modèle, quel que soit le rayon
+            name = next((name for name in ("brand", "model") if key.endswith(f"_{name}")), key)
+            attrs.setdefault(name, str(attr["value_label"]))
     prefix_parts = []
-    for key, label in (("condition", "État"), ("item_condition", "État"), ("brand", "Marque")):
+    for key, label in (("condition", "État"), ("item_condition", "État"), ("brand", "Marque"), ("model", "Modèle"),
+                       ("phone_memory", "Stockage")):
         if attrs.get(key) and not any(p.startswith(f"{label} :") for p in prefix_parts):
             prefix_parts.append(f"{label} : {attrs[key]}")
     body = clean_html(item.get("body") or "")

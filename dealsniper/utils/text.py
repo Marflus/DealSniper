@@ -98,8 +98,7 @@ def first_keyword(text_normalized: str, keywords: list[str] | tuple[str, ...] | 
         return None
     if len(keywords) == 1:
         return keywords[0] if contains_keyword(text_normalized, keywords[0]) else None
-    combined = _combined_pattern(tuple(keywords))
-    if combined is None or combined.search(text_normalized) is None:
+    if keywords_pattern(tuple(keywords)).search(text_normalized) is None:
         return None
     for kw in keywords:
         if contains_keyword(text_normalized, kw):
@@ -108,10 +107,10 @@ def first_keyword(text_normalized: str, keywords: list[str] | tuple[str, ...] | 
 
 
 @lru_cache(maxsize=512)
-def _combined_pattern(keywords: tuple[str, ...]) -> re.Pattern[str] | None:
+def keywords_pattern(keywords: tuple[str, ...]) -> re.Pattern[str]:
     """Tous les mots-clés d'une liste en une seule expression (mêmes règles que `_keyword_pattern`)."""
-    cores = [c for c in map(_keyword_core, keywords) if c]
-    return re.compile(_BEFORE + "(?:" + "|".join(f"(?:{c})" for c in cores) + ")" + _AFTER) if cores else None
+    cores = [f"(?:{core})" for core in map(_keyword_core, keywords) if core]
+    return re.compile(f"{_BEFORE}(?:{'|'.join(cores) or '(?!)'}){_AFTER}")  # liste vide : jamais trouvé
 
 
 def keyword_spans(text_normalized: str, keyword: str) -> list[tuple[int, int]]:

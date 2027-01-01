@@ -93,7 +93,7 @@ def _extra_costs(ad: Ad, config: dict[str, Any] | None) -> str | None:
 def _part_prices(ad: Ad) -> str | None:
     """« Prix constatés des pièces : écran 50-120 € », pour les pièces que l'annonce ou la note rapide dit en panne."""
     told, seen = stated_fault(f"{ad.title}. {ad.description[:400]}"), (ad.analysis or {}).get("panne_probable") or ""
-    known = part_prices(ad.title, f"{told}, {seen}")
+    known = part_prices(ad.title, f"{told}, {seen}", ad.description)
     if not known:
         return None
     return "Prix constatés des pièces : " + ", ".join(f"{part} {low}-{high} €" for part, (low, high) in known.items())
@@ -253,7 +253,8 @@ def _repair(raw: dict[str, Any], ad: Ad, typical: float | None) -> dict[str, Any
             cost, ease = guess, None
     if works:
         return {"panne": NO_FAULT, "cout_reparation": 0, "facilite_reparation": 10}
-    return {"panne": fault or UNKNOWN_FAULT, "cout_reparation": round(repair_cost(cost or 0.0, ad.title, fault)),
+    return {"panne": fault or UNKNOWN_FAULT,
+            "cout_reparation": round(repair_cost(cost or 0.0, ad.title, fault, ad.description)),
             "facilite_reparation": None if ease is None else min(10, max(1, round(ease)))}
 
 

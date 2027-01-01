@@ -35,6 +35,7 @@ from typing import Any
 from .catalog import known_model, quantity, search_targets
 from .costs import cost_of, net_margin, price_ratio
 from .costs import max_buy as highest_buy
+from .described import model_of
 from .filters import asked_for, desirable_brand, wanted_search
 from .models import Ad
 from .parts import configured, repair_cost, stated_fault
@@ -109,13 +110,13 @@ def model_key(title: str, brands: list[str]) -> str | None:
     return known_model(title) or _brand_and_number(title, brands)
 
 
-def quote_key(title: str, config: dict[str, Any], brands: list[str] | None = None) -> str | None:
+def quote_key(title: str, config: dict[str, Any], brands: list[str] | None = None, description: str = "") -> str | None:
     """À quoi comparer le prix de cette annonce : son modèle (« thinkpad t480 »), sinon sa recherche ou sa gamme
     (« ~kindle paperwhite », « ~lenovo ideapad ») : des annonces semblables, pas un même modèle. None pour un jeu, une
     pièce ou un accessoire que vous ne cherchez pas : « Ventilateur ThinkPad T480 » n'a pas la cote d'un T480."""
     kind, family = accessory_kind(title), None
     if not kind:
-        if model := known_model(title):
+        if model := model_of(title, description):
             return model
         family = _brand_and_number(title, category_brands(config) if brands is None else brands)
         if family and any(c.isdigit() for c in family):
@@ -160,7 +161,8 @@ def _brand_and_number(title: str, brands: list[str]) -> str | None:
 
 
 def fingerprint(ad: Ad, brands: list[str]) -> str | None:
-    """Empreinte pour repérer une même annonce publiée sur plusieurs sites : modèle (ou mots du titre) + prix."""
+    """Empreinte pour repérer une même annonce publiée sur plusieurs sites : modèle (ou mots du titre) + prix. D'après
+    le titre seul : tous les sites ne donnent pas la description dans leur liste."""
     if ad.price is None:
         return None
     key = model_key(ad.title, brands)
@@ -316,12 +318,12 @@ class SearchCaps:
             self.sites[name] = [(str(s.get("query") or ""), float(s["max_price"]) if s.get("max_price") else None)
                                 for s in searches]
 
-    def cap(self, site: str, title: str) -> float | None:
+    def cap(self, site: str, title: str, model: str | None = None) -> float | None:
         """Plafond de la recherche la plus large qui a pu trouver ce titre ; 0 = sans plafond, None = inconnu."""
         searches = self.sites.get(site)
         if not searches:
             return None
-        prices = ([p for query, p in searches if search_targets(query, title)]
+        prices = ([p for query, p in searches if search_targets(query, title, model)]
                   or [p for query, p in searches if any(matches_query(title, w) for w in query_alternatives(query))]
                   or [p for _, p in searches])
         return 0.0 if any(p is None for p in prices) else max(p for p in prices if p is not None)
@@ -345,7 +347,7 @@ def guess_repair(title: str, description: str, typical: float) -> tuple[float, s
     """(coût des pièces, panne) d'une annonce que l'IA n'a pas lue : la pièce que le vendeur dit cassée ou absente, à
     son vrai prix ; sinon un coût moyen et une panne inconnue ("")."""
     fault = stated_fault(f"{title}. {description[:400]}")
-    return round(repair_cost(GUESSED_PART * typical, title, fault)), fault
+    return round(repair_cost(GUESSED_PART * typical, title, fault, description)), fault
 
 
 def free_estimate(ad: Ad, quote: Quote, haircut: float = 0.9, config: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -392,7 +394,7 @@ class Market:
         self._since = time.monotonic()
 
     def key(self, ad: Ad) -> str | None:
-        return quote_key(ad.title, self.config, self.brands)
+        return quote_key(ad.title, self.config, self.brands, ad.description)
 
     def observation(self, ad: Ad) -> tuple[str, str, float, int, str, float | None] | None:
         """Ce que l'annonce apprend sur la cote : (uid, modèle, prix, en état de marche, site, plafond), ou None."""
@@ -403,7 +405,7 @@ class Market:
             return None
         # Prix hors port : c'est lui que touche le vendeur, donc vous à la revente.
         return (ad.uid, key, ad.price, int(is_working(f"{ad.title} {ad.description[:300]}")), ad.source,
-                self.caps.cap(ad.source, ad.title))
+                self.caps.cap(ad.source, ad.title, ad.model))
 
     async def observe(self, ads: list[Ad]) -> None:
         """Enregistre le prix de chaque annonce dont le modèle est identifiable (aucune requête)."""
@@ -442,7 +444,7 @@ class Market:
             return replace(unit, median=unit.median * count, low=unit.low * count, high=unit.high * count,
                            quantity=count)
         median, completed = unit.median, False
-        low, high = reference_price(ad.title, self.config) or (0, 0)
+        low, high = reference_price(ad.title, self.config, ad.description) or (0, 0)
         # Peu d'annonces, très au-dessous du repère de prix : échantillon douteux, même prudence qu'une cote tronquée.
         doubtful = unit.count < 10 and unit.median < 0.7 * low
         if high and unit.count < ENOUGH_ADS and not (unit.truncated or doubtful):

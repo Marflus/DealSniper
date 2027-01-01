@@ -12,13 +12,14 @@ import re
 from functools import lru_cache
 
 from .spelling import misspelt
-from .text import _keyword_pattern, first_keyword, tidy
+from .text import first_keyword, keywords_pattern, tidy
 
 # Plateformes de jeu : une console se nomme en tête de titre ; un jeu ou un accessoire les cite après.
 PLATFORMS = ("nintendo switch", "switch", "ps5", "ps4", "ps3", "ps2", "playstation", "xbox", "wii u", "wii",
              "3ds", "2ds", "nintendo ds", "game boy", "gameboy", "steam deck", "game cube", "gamecube", "psp",
              "ps vita", "super nintendo", "snes", "nes", "nintendo 64", "n64", "megadrive", "mega drive", "dreamcast",
              "sega")
+_PLATFORM = keywords_pattern(PLATFORMS)
 # Premier mot d'un titre de jeu ou d'accessoire de console (« Manette PS5 », « Jeu Switch Mario »).
 GAME_FIRST = {"jeu", "jeux", "game", "games", "manette", "manettes", "cartouche", "cartouches", "amiibo", "volant",
               "steelbook", "boitier", "joy-con", "joycon", "joy-cons", "joycons", "controller", "chargeur", "coque",
@@ -144,10 +145,10 @@ def game_or_accessory(title: str) -> str | None:
     digital + manette ») ou dit « console » ; quand la plateforme n'arrive qu'après le nom d'un produit, ou que le
     titre commence par « jeu », « manette »…, c'est un jeu ou un accessoire."""
     text = _what_is_sold(tidy(title))
-    starts = [m.start() for p in PLATFORMS if (pattern := _keyword_pattern(p)) and (m := pattern.search(text))]
-    if not starts:
+    platform = _PLATFORM.search(text)
+    if not platform:
         return None  # pas une plateforme de jeu : rien à dire
-    before = _WORD_RE.findall(text[:min(starts)])  # ce qui précède la console (rien pour « Game Boy Color »)
+    before = _WORD_RE.findall(text[:platform.start()])  # ce qui précède la console (rien pour « Game Boy Color »)
     if re.search(r"(?:\+|\bet|\bavec) (?:\w+ )?console\b", text):
         return None  # « Jeux + console PS3 »
     if next((w for w in before if w not in _LEADING), None) in GAME_FIRST:

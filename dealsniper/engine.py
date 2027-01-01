@@ -107,9 +107,9 @@ class Engine:
         if not self.market:
             return None
         quote = await self.market.quote(ad)
+        ad.market = quote.as_dict() if quote else None
         if not quote:
             return None
-        ad.market = quote.as_dict()
         cost = cost_of(ad, self.config)
         # Cote tronquée (la vraie valeur est plus haute) ou annonces seulement semblables : pas une preuve.
         if ad.price_mode == "enchere" or cost is None or quote.truncated or quote.high:
@@ -167,7 +167,7 @@ class Engine:
         new_ads = list({ad.uid: ad for ad in listed if ad.uid in new_uids}.values())
         await self._price_drops([ad for ad in listed if ad.uid not in unseen])
         await self._still_for_sale([ad for ad in listed if ad.uid not in new_uids])
-        await self._recall([ad for ad in new_ads if ad.uid in again])
+        await self._recall([ad for ad in listed if ad.uid not in unseen])
         if self.market:
             await self.market.observe(listed)  # cote : chaque prix vu enrichit la référence (gratuit)
         if self.config["analyzer"].get("enabled", True) and await self.budget_left() == 0:
@@ -245,14 +245,12 @@ class Engine:
                 continue
             if ad.description == before:
                 continue
-            reason = self._check(ad)  # la description peut révéler une panne grave, « vendu »…
-            if reason:
+            if reason := await self._problem(ad):
                 result.analyzed.remove(ad)
                 dropped.append((ad, "rejected", False, reason, prints.get(ad.uid)))
             else:
                 reread.append(ad)
-        if self.market:  # panne découverte dans la description : le prix sort de la cote des appareils qui marchent
-            await self.market.observe([*reread, *(row[0] for row in dropped)])
+        await self._learn([*reread, *(row[0] for row in dropped)])
         if reread:
             self.progress.update(site.label, f"nouvelle note de {len(reread)} annonce(s) avec leur description")
             async with self._ai_lock:
@@ -304,6 +302,20 @@ class Engine:
         return analyzer.reprice(analyzer.revalue(data.get("analysis"), data, self.config), cost.total if cost else None,
                                 data.get("price_mode", "fixe"))
 
+    async def _problem(self, ad: Ad) -> str | None:
+        """Raison d'écarter l'annonce : filtre, zone, puis cote de son modèle, renseignée au passage. À redemander quand
+        sa description est lue : elle peut révéler une panne grave, « vendu », ou le modèle exact. Une annonce
+        surveillée n'est jamais écartée."""
+        reason = self._check(ad) or (None if ad.watched else await self.zone_problem(ad))
+        problem = None if reason else await self.market_problem(ad)
+        return reason or (None if ad.watched else problem)
+
+    async def _learn(self, described: list[Ad]) -> None:
+        """Descriptions lues : le prix rejoint la cote du modèle décrit, et quitte celle des appareils qui marchent si
+        le vendeur avoue une panne."""
+        if self.market and described:
+            await self.market.observe(described)
+
     async def _price_drops(self, already_seen: list[Ad]) -> None:
         """Annonces déjà vues dont le prix a changé : prix, marge et note mis à jour ; alerte pour les vraies baisses
         d'annonces qui valent le coup à leur nouveau prix."""
@@ -320,10 +332,12 @@ class Engine:
                 for ad in already_seen}
         await asyncio.to_thread(self.db.note_listed, sold)
 
-    async def _recall(self, again: list[Ad]) -> None:
-        """Annonces réexaminées : on reprend la description et la photo déjà lues, sans rouvrir leur fiche."""
-        known = {data.get("uid"): data for data in await asyncio.to_thread(self.db.by_uids, [ad.uid for ad in again])}
-        for ad in again:
+    async def _recall(self, already_seen: list[Ad]) -> None:
+        """Annonces déjà vues : on reprend la description et la photo déjà lues, sans rouvrir leur fiche. Le modèle et
+        la panne qu'elle révèle ne sont ainsi pas oubliés quand leur prix est de nouveau compté."""
+        uids = [ad.uid for ad in already_seen]
+        known = {data.get("uid"): data for data in await asyncio.to_thread(self.db.by_uids, uids)}
+        for ad in already_seen:
             old = known.get(ad.uid) or {}
             if len(old.get("description") or "") > len(ad.description):
                 ad.description = old["description"]
@@ -349,13 +363,8 @@ class Engine:
             key = prints[ad.uid]
             duplicate = await self.db.duplicate_of(key, ad.source, title=ad.title) if key else None
             # Une annonce surveillée passe outre la catégorie, la zone et la cote (mais pas les doublons).
-            reason: str | None
-            if duplicate:
-                reason = f"doublon d'une annonce déjà vue sur {SITE_LABELS.get(duplicate, duplicate)}"
-            else:
-                reason = self._check(ad) or (None if ad.watched else await self.zone_problem(ad))
-                problem = None if reason else await self.market_problem(ad)  # renseigne aussi la cote
-                reason = reason or (None if ad.watched else problem)
+            reason = (f"doublon d'une annonce déjà vue sur {SITE_LABELS.get(duplicate, duplicate)}" if duplicate
+                      else await self._problem(ad))
             if reason:
                 rejected.append((ad, "rejected", False, reason, prints[ad.uid]))
             else:
@@ -366,6 +375,7 @@ class Engine:
         kept.sort(key=lambda ad: ranking.promise(ad, self.config))
         cap = int(self.config["analyzer"].get("max_ads_per_run") or 0)
         candidates: list[Ad] = []
+        described: list[Ad] = []
         rejected = []
         # Fiches ouvertes par passage (une page de plus chacune) : les plus prometteuses d'abord, les
         # suivantes sont notées avec les seules infos de la liste.
@@ -389,13 +399,14 @@ class Engine:
                         site.problem = exc  # plus une page : la suite est notée avec les seules infos de la liste
                     except Exception as exc:  # fiche illisible : on garde les infos de la liste
                         log.debug("%s : fiche non lue (%s)", site.name, exc)
-                    reason = self._check(ad)  # la description complète peut révéler une panne grave, « vendu »…
-                    if reason:
+                    described.append(ad)
+                    if reason := await self._problem(ad):
                         rejected.append((ad, "rejected", False, reason, prints[ad.uid]))
                         continue
                 candidates.append(ad)
         finally:
             await self.db.remember_many(rejected, self.criteria)
+            await self._learn(described)
         return candidates
 
     async def _process_without_ai(self, site: Site, candidates: list[Ad], prints: dict[str, str | None],

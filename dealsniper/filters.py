@@ -110,7 +110,7 @@ def _means_something_else(keyword: str, text: str) -> bool:
 def categorize(ad: Ad, categories: list[dict[str, Any]]) -> dict[str, Any] | None:
     """Catégorie de l'annonce, d'après son titre, puis son modèle (« Lenovo T480 » est un ThinkPad, « HP 840 G5 » un
     EliteBook), puis sa description, qui cite souvent d'autres modèles."""
-    title, model = tidy(ad.title), known_model(ad.title) or ""
+    title, model = tidy(ad.title), ad.model or ""
     family = " ".join(w for w in model.split() if not any(c.isdigit() for c in w))  # « elitedesk mini »
     for text in (title, f"{model} | {family}", normalize(ad.description[:300])):
         for cat in categories:
@@ -130,9 +130,9 @@ def all_searches(config: dict[str, Any]) -> list[dict[str, Any]]:
     return [s for s in searches if s.get("query")]
 
 
-def wanted_search(title: str, config: dict[str, Any]) -> dict[str, Any] | None:
-    """La plus précise de vos recherches qui vise ce titre, sinon None."""
-    found = [s for s in all_searches(config) if search_targets(str(s["query"]), title)]
+def wanted_search(title: str, config: dict[str, Any], model: str | None = None) -> dict[str, Any] | None:
+    """La plus précise de vos recherches qui vise ce titre (ou ce modèle, lu dans la description), sinon None."""
+    found = [s for s in all_searches(config) if search_targets(str(s["query"]), title, model)]
     return max(found, key=lambda s: len(query_words(str(s["query"]))), default=None)
 
 
@@ -140,7 +140,8 @@ def search_budget(ad: Ad, config: dict[str, Any]) -> float | None:
     """Prix max le plus haut des recherches configurées qui visent ce modèle (« macbook air m1 ≤ 380 € »), sinon
     None. Un prix choisi pour un modèle précis passe avant le budget, plus général, de sa catégorie."""
     return max((float(s["max_price"]) for s in all_searches(config)
-                if s.get("max_price") is not None and search_targets(str(s["query"]), ad.title)), default=None)
+                if s.get("max_price") is not None and search_targets(str(s["query"]), ad.title, ad.model)),
+               default=None)
 
 
 def accessory_of(ad: Ad, config: dict[str, Any], search: dict[str, Any] | None = None) -> str | None:
@@ -311,10 +312,10 @@ def check(ad: Ad, config: dict[str, Any]) -> str | None:
         return "hors sujet (trop peu de mots de la recherche)"
     # Modèle précis cherché (« thinkpad t480 ») : les autres modèles de la marque ne sont pas ce qui est demandé.
     models = filters.get("query_models")
-    found = known_model(ad.title) if models else None
-    if found and not any(same_model(wanted, found) for wanted in models):
-        return f"hors sujet (autre modèle : {found})"
-    cat, search = categorize(ad, config["categories"]), wanted_search(ad.title, config)
+    found = {name for name in (known_model(ad.title), ad.model) if name} if models else set()
+    if found and not any(same_model(wanted, name) for wanted in models for name in found):
+        return f"hors sujet (autre modèle : {ad.model})"
+    cat, search = categorize(ad, config["categories"]), wanted_search(ad.title, config, ad.model)
     if cat is None and search:  # visée par une de vos recherches : elle lui donne son nom et son prix max
         name = re.sub(r"\s*\([^)]*\)", "", str(search["query"])).strip() or str(search["query"])
         cat = {"name": name[:1].upper() + name[1:], "max_budget": search_budget(ad, config)}

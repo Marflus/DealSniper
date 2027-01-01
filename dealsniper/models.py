@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field, fields
 from typing import Any
 
+from .described import model_of
 from .utils.urls import ad_uid
 
 SHIPPING_SITES = {"vinted"}  # envoi toujours proposé, même sans frais de port indiqués
@@ -43,6 +44,11 @@ class Ad:
         if self.price is None:
             return None
         return round(self.price + (self.shipping or 0.0), 2)
+
+    @property
+    def model(self) -> str | None:
+        """Modèle vendu (« thinkpad t480 »), lu dans la description quand le titre est vague."""
+        return model_of(self.title, self.description)
 
     @property
     def uid(self) -> str:

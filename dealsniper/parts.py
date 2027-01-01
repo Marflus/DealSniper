@@ -15,7 +15,8 @@ import re
 from dataclasses import dataclass
 from functools import lru_cache
 
-from .catalog import flat, known_model, quantity
+from .catalog import flat, quantity
+from .described import model_of
 from .utils.text import affirmed_match, normalize
 
 # ---------- Configuration ----------
@@ -157,7 +158,7 @@ def spec_bonus(text: str, model: str, price: float) -> float:
 def configured(title: str, description: str, price: float, model: str | None = None) -> float:
     """`price`, la cote ou le repère du modèle (du lot entier pour un lot), adapté à la configuration annoncée."""
     unit = price / (quantity(title) or 1)
-    return price * (1 + spec_bonus(f"{title} {description[:300]}", model or known_model(title) or "", unit))
+    return price * (1 + spec_bonus(f"{title} {description[:300]}", model or model_of(title, description) or "", unit))
 
 
 # ---------- Revente pour pièces ----------
@@ -171,7 +172,7 @@ _REMOVABLE = re.compile(r"^(?:thinkcentre|thinkstation|optiplex|precision|elited
 def salvage(title: str, description: str, fault: str = "", model: str | None = None) -> float:
     """Ce que rapportent, vendus seuls, la mémoire et le disque annoncés dans un PC (du lot entier pour un lot). Ne
     comptent pas : la mémoire soudée, et la pièce en panne (`fault`)."""
-    model = model or known_model(title) or ""
+    model = model or model_of(title, description) or ""
     if not _COMPUTER.match(model) or _APPLE.match(model) or model.startswith("surface"):
         return 0.0
     config, broken, value = specs(f"{title} {description[:300]}"), normalize(fault), 0.0
@@ -263,15 +264,15 @@ def _price(model: str, part: str) -> tuple[int, int] | None:
 
 
 @lru_cache(maxsize=8192)
-def part_prices(title: str, fault: str) -> dict[str, tuple[int, int]]:
+def part_prices(title: str, fault: str, description: str = "") -> dict[str, tuple[int, int]]:
     """Pièces citées dans la panne dont le prix est connu pour cet appareil : {pièce : (bas, haut)}."""
-    model, words = known_model(title) or "", normalize(fault)
+    model, words = model_of(title, description) or "", normalize(fault)
     return {part: price for part, found in _PART_RE.items() if found.search(words) and (price := _price(model, part))}
 
 
-def repair_cost(estimate: float, title: str, fault: str) -> float:
+def repair_cost(estimate: float, title: str, fault: str, description: str = "") -> float:
     """Coût des pièces d'une réparation : l'estimation, ramenée dans les vrais prix quand la pièce est connue."""
-    prices = part_prices(title, fault).values()
+    prices = part_prices(title, fault, description).values()
     if not prices:
         return max(estimate, MIN_REPAIR)
     low, high = sum(price[0] for price in prices), sum(price[1] for price in prices) * (quantity(title) or 1)

@@ -14,6 +14,7 @@ import requests
 
 from .config import data_dir, env
 from .db import Database
+from .described import told_model
 from .filters import desirable_brand
 from .models import Ad
 from .ranking import rank_ad
@@ -40,6 +41,12 @@ def _eur(value: float | None) -> str:
     return f"{value:.0f} €" if float(value).is_integer() else f"{value:.2f} €".replace(".", ",")
 
 
+def _title(ad: Ad) -> str:
+    """« PC portable Lenovo (ThinkPad T480) » : le modèle est ajouté quand seule la description le donne."""
+    told = told_model(ad.title, ad.description)
+    return f"{ad.title} ({told})" if told else ad.title
+
+
 def _summary(ad: Ad, config: dict[str, Any] | None = None) -> dict[str, str]:
     """Les 5 informations d'une notification : titre, achat, revente (+ marge), panne, lien ; et, s'il y en a un, le
     point à contrôler avant d'acheter, le même que sur la carte (ranking.py)."""
@@ -56,7 +63,7 @@ def _summary(ad: Ad, config: dict[str, Any] | None = None) -> dict[str, str]:
     ease = a.get("facilite_reparation")
     demand = a.get("facilite_vente")
     return {
-        "title": f"⭐ {ad.title}" if desirable_brand(ad) else ad.title,  # marque recherchée
+        "title": f"⭐ {_title(ad)}" if desirable_brand(ad) else _title(ad),  # marque recherchée
         "buy": buy,
         "resale": f"{_eur(a.get('valeur_revente_estimee'))} (marge {margin_txt})"
                   + (f" · vente {demand}/10" if demand else ""),
@@ -252,7 +259,7 @@ class Notifier:
     def _telegram_links(self, ads: list[Ad]) -> None:
         """Second message Telegram : titre + lien COMPLET de chaque annonce, prêt à transférer à quelqu'un
         (Telegram en affiche l'aperçu ; dans le premier message, le lien est caché derrière le titre)."""
-        lines = [html.escape(f"{ad.title}\n{ad.url}") for ad in ads]
+        lines = [html.escape(f"{_title(ad)}\n{ad.url}") for ad in ads]
         if len(lines) == 1:
             self._telegram(lines[0])
             return

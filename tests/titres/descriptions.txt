@@ -1,0 +1,403 @@
+# Titre vague || description || modèle attendu, « - » : aucun. Vérifié par test_described.py.
+# Une lecture fausse ? Ajouter ici l'annonce et le bon modèle suffit à en faire un test.
+# --- le détail qui change le prix
+💻 MacBook Air 13” (2020) || Je vends mon MacBook Air 13 pouces de 2020. Puce Apple M1, 8 Go de RAM, SSD 256 Go. Batterie à 89 %. Chargeur fourni. || macbook air m1
+MacBook Air 2020 || Processeur : Apple M1 - Mémoire : 8 Go - Stockage : 256 Go || macbook air m1
+MacBook Air 2020 || Processeur Intel Core i3 double cœur 1,1 GHz, 8 Go, 256 Go. || macbook air 2020
+MacBook Air 2020 || Intel Core i5 (pas la puce M1), 8 Go || macbook air 2020
+MacBook Air 2020 || Modèle A2337, très bon état, 66 cycles || macbook air m1
+MacBook Pro 13 pouces 2020 || Puce M1 8 cœurs, 16 Go de mémoire unifiée, 512 Go SSD || macbook pro m1
+MacBook Pro 2020 || i5 quatre cœurs, 16 Go, SSD NVMe M2 512 Go || macbook pro 2020
+MacBook Air || Année 2017, i5, 8 Go, SSD 128 Go. Vendu avec son chargeur. || macbook air 2017
+MacBook Air || MacBook Air 13 pouces, début 2015, Core i5 1,6 GHz || macbook air 2015
+Macbook air || Acheté neuf fin 2021 à la Fnac. Puce M1, 8 Go/256 Go. || macbook air m1
+Macbook air || Acheté fin 2019, fonctionne très bien, i5 8 Go || -
+MacBook Air || Très bon état, Office 2019 installé, macOS Monterey || -
+MacBook Pro || MacBook Pro Retina 15 pouces mi 2015, i7, 16 Go, 512 Go || macbook pro 2015 15
+MacBook Pro 2019 || Écran 16 pouces, i7, 16 Go, 512 Go, carte graphique 5300M || macbook pro 2019 16
+MacBook Pro 2019 || Écran 13 pouces, i5, 8 Go, 256 Go || macbook pro 2019
+MacBook Pro || Puce M1 Pro, 16 Go, 512 Go, écran 14 pouces. La puce M1 est très rapide. || macbook pro m1 pro
+MacBook Pro 14 || M3 Pro 18 Go 512 Go || macbook pro m3 pro
+Macbook || Bonjour, je vends mon MacBook Pro 2018 13 pouces touch bar i5 8Go 256Go || macbook pro 2018
+Ordinateur Apple || MacBook Air 2015 en bon état, batterie neuve || macbook air 2015
+Ordinateur portable Apple || C'est un MacBook Air avec la puce M2, 8 Go, 256 Go || macbook air m2
+iMac || iMac 27 pouces fin 2015 Retina 5K, i5, 16 Go || imac 27 2015
+iMac Apple || Écran 21,5 pouces, année 2017, i5 8 Go || imac 21 2017
+Mac mini || Modèle fin 2014, i5, 8 Go, SSD 256 Go || mac mini 2014
+Mac Mini Apple || Puce M2, 8 Go, 256 Go, comme neuf || mac mini m2
+iPad || iPad 6e génération (2018), 32 Go, wifi || ipad 6
+iPad Apple || Modèle A2197 32 Go gris sidéral || ipad 7
+iPad Air || 4e génération, 64 Go, bleu || ipad air 4
+iPad Air || Année 2022, 64 Go, wifi || ipad air 5
+iPad Pro || iPad Pro 11 pouces 2020, 128 Go, avec Apple Pencil || ipad pro 11 2020
+iPad Pro 11 || 3e génération, puce M1, 128 Go || ipad pro 11 m1
+iPhone SE || 2e génération, 64 Go, batterie 85 % || iphone se 2020
+iPhone SE || Version 2022, 64 Go || iphone se 2022
+Apple Watch || Série 7, 45 mm, GPS, aluminium minuit || apple watch 7
+Apple Watch 44mm || Series 6 GPS + Cellular || apple watch 6
+Montre Apple Watch || Apple Watch Ultra 2 achetée en 2024 || apple watch ultra 2
+AirPods Pro || 2e génération, boîtier USB-C, facture || airpods pro 2
+AirPods || 3ème génération, très bon état || airpods 3
+Microsoft Surface Pro || Surface Pro 7, i5, 8 Go, 128 Go, avec clavier || surface pro 7
+Tablette Surface Pro || Modèle 1866, i5 8 Go 256 Go || surface pro 7
+Surface Laptop || Surface Laptop 3 13,5 pouces i5 8 Go 256 Go || surface laptop 3
+Lenovo ThinkPad T14 || Ryzen 5 PRO 4650U, 16 Go, 512 Go || thinkpad t14 gen 1
+Lenovo ThinkPad T14 || Core i5-1135G7, 16 Go, SSD 512 || thinkpad t14 gen 2
+Lenovo ThinkPad T14 || Intel Core i5 de 11e génération, 16 Go || thinkpad t14 gen 2
+ThinkPad T14 || Modèle Gen 3, i5-1245U || thinkpad t14 gen 3
+ThinkPad X1 Carbon || 7th gen, i7-8565U, 16 Go, 512 Go || thinkpad x1 carbon gen 7
+ThinkPad X1 Carbon || Processeur Intel 8e génération i7-8650U, 16 Go || thinkpad x1 carbon gen 6
+Steam Deck || Version OLED 512 Go, avec sa housse || steam deck oled
+Steam Deck || Modèle LCD 256 Go + carte SD 512 Go || steam deck 256
+Steam Deck || 64 Go d'origine, SSD remplacé || steam deck 64
+Nintendo Switch || Modèle OLED blanc, comme neuve, boîte d'origine || nintendo switch oled
+Nintendo Switch || Console Switch Lite turquoise || nintendo switch lite
+Nintendo Switch || Pas la version OLED. Avec 2 joy-con et le dock. || nintendo switch
+PS5 || Version digitale, sans lecteur, 1 manette || ps5 digital
+PS5 || Version standard avec lecteur, 2 jeux numériques offerts || ps5
+PS4 || PS4 Pro 1 To, 2 manettes || ps4 pro
+Raspberry Pi 4 || 8 Go de RAM, boîtier, alimentation, carte SD 64 Go || raspberry pi 4 8go
+Raspberry Pi 4 || Avec boîtier et carte SD 16 Go || raspberry pi 4
+Dell OptiPlex 7050 || Format micro, i5-6500T, 8 Go, SSD 256 Go || optiplex 7050 micro
+Dell OptiPlex 7050 || Mini tour, i5-7500, 8 Go, 256 Go SSD || optiplex 7050
+HP EliteDesk 800 G3 || Mini PC, i5-6500T, 8 Go || elitedesk 800 g3 mini
+HP EliteBook 840 || G5, i5-8250U, 8 Go, 256 Go || elitebook 840 g5
+Makita DHP484 || Vendue avec 2 batteries 5 Ah et chargeur || makita dhp484 + batterie
+Makita DHP484 || Vendue sans batterie ni chargeur || makita dhp484
+Makita DHP484 || Machine nue, fonctionne avec les batteries 18 V LXT || makita dhp484
+# --- le nom complet
+Pc portable Lenovo || Lenovo ThinkPad T480, i5-8350U, 16 Go, SSD 256 Go, Windows 11 || thinkpad t480
+PC portable || Je vends un ThinkPad X280, i5, 8 Go, 256 Go || thinkpad x280
+Ordinateur portable professionnel || Dell Latitude 7490, i5-8350U, 16 Go, 256 Go || latitude 7490
+Ordinateur portable HP || EliteBook 840 G6 i5 8 Go 256 Go || elitebook 840 g6
+Mini PC bureau || ThinkCentre M720q Tiny, i5-8400T, 8 Go, 256 Go || thinkcentre m720q
+Unité centrale Dell || OptiPlex 3060 micro i5 8 Go || optiplex 3060 micro
+Lenovo ThinkPad || T480, i5-8350U, 8 Go de RAM || thinkpad t480
+ThinkPad en panne || Modèle : T490s. Ne s'allume plus. || thinkpad t490s
+Dell Latitude || Modèle : 7490 ; processeur i5 ; 16 Go || latitude 7490
+Téléphone Samsung || Galaxy S21 Ultra 128 Go noir || galaxy s21 ultra
+Samsung Galaxy || Marque : Samsung | Modèle : Galaxy S20 FE 5G | État : Bon état || galaxy s20 fe
+iPhone || Marque : Apple | Modèle : iPhone 13 Pro | État : Très bon état || iphone 13 pro
+iPhone Apple 128 Go || Modèle : 12 Pro Max, débloqué || iphone 12 pro max
+Smartphone || Marque : Google | Modèle : Pixel 7a | État : Bon état || google pixel 7a
+iPhone 12 || Marque : Apple | Modèle : iPhone 12 Pro | État : Bon état || iphone 12 pro
+Galaxy S22 || Samsung Galaxy S22 Ultra 256 Go, avec stylet || galaxy s22 ultra
+Aspirateur Dyson || Dyson V10 Absolute, batterie neuve || dyson v10
+Aspirateur balai sans fil || Dyson V8, fonctionne très bien || dyson v8
+Enceinte Sonos || Sonos Play:1 noire en parfait état || sonos play 1
+Enceinte Bose || Bose SoundLink Mini II, autonomie 6h || bose soundlink mini 2
+Casque Bose || QuietComfort 35 II, très bon état || bose quietcomfort 35
+Perceuse Makita || Modèle DHP484, sans batterie || makita dhp484
+Console Sony || PS4 Slim 500 Go avec manette || ps4
+Trottinette électrique || Xiaomi Mi Pro 2, pneus neufs || trottinette xiaomi pro 2
+Montre connectée || Apple Watch SE 40 mm || apple watch se
+# --- un autre appareil que celui qui est vendu
+MacBook Air || Je m'en sépare car j'ai acheté un MacBook Air M3. || -
+MacBook Air || MacBook Air 2015. Vendu suite à l'achat d'un MacBook Pro M3 Pro. || macbook air 2015
+MacBook Pro || Je passe sur un MacBook Pro M4, je vends donc mon MacBook Pro 2017 13 pouces. || macbook pro 2017
+iPhone || Vendu car double emploi avec mon iPhone 14. || -
+iPhone || iPhone 11 64 Go, échange possible contre iPhone 13 || iphone 11
+PC portable Lenovo || Compatible Windows 11, ThinkPad L14 Gen 1, i5 || thinkpad l14 gen 1
+Lenovo ThinkPad || T470 ou T480, je ne sais plus || -
+Lenovo ThinkPad || Chargeur compatible T470, T480, T490 || -
+Station d'accueil Lenovo ThinkPad || Compatible avec T480 et X280 || -
+PC portable Asus || Plus rapide qu'un ThinkPad T480 || -
+PC portable HP || Je cherche un ThinkPad T480 en échange || -
+Ordinateur portable || Voir mes autres annonces : ThinkPad T480, iPhone 11 || -
+Aspirateur balai Rowenta || Aussi efficace qu'un Dyson V11 || -
+Accessoires Dyson || Compatibles V7, V8, V10, V11 et V15 || -
+Lot de câbles || Câbles HDMI et USB pour PS4 et ThinkPad T480 || -
+Chaussures Nike || Taille 43, comme neuves || -
+MacBook Pro 2015 || Remplacé par un MacBook Air M2 || macbook pro 2015
+Lenovo ThinkPad T480 || i5, 16 Go, équivalent au T490 || thinkpad t480
+iPad Air || Acheté en 2021 chez Boulanger || -
+iPad || Vendu avec sa coque et 32 Go de stockage || -
+iPhone || 64 Go, 6 mois de garantie, 10 € de port || -
+PC gamer || RTX 3060, Ryzen 5 3600, 16 Go || -
+MacBook Air 2017 || Puce M1 ? Non, processeur i5 || macbook air 2017
+
+# Annonces courtes, telles que Vinted et leboncoin les donnent.
+MacBook Air 13 pouces || Bonjour, je vends mon macbook air de 2017, acheté neuf à la FNAC en 2018. Il fonctionne parfaitement. || macbook air 2017
+MacBook Air 13 pouces || Vends MacBook Air. Intel Core i5 1,8 GHz, 8 Go, 128 Go SSD. Modèle mi-2017. Cycles 312 || macbook air 2017
+MacBook Air || Je le vends car j'ai reçu un MacBook Pro M4 au travail. Le mien est un M1 8/256 || macbook air m1
+MacBook Air || MacBook Air M1 2020 8Go 256Go. Je le vends pour passer sur un MacBook Air M4 || macbook air m1
+MacBook Air || Vends macbook air m2 13 pouces, 8go ram, 256 go. Compatible avec les accessoires MacBook Air M1 || macbook air m2
+Macbook Pro 13 || MacBook Pro (13 pouces, 2017, deux ports Thunderbolt 3), 2,3 GHz Intel Core i5 || macbook pro 2017
+Macbook Pro 13 || Nom du modèle : MacBook Pro, Identifiant : MacBookPro17,1, Puce : Apple M1, 8 Go || macbook pro m1
+MacBook Pro Touch Bar || 2018 i7 16 Go 512 Go 15 pouces, écran impeccable || macbook pro 2018 15
+MacBook Pro 15 || Année 2015, i7, 16 Go, 512 Go, Retina || macbook pro 2015 15
+MacBook Pro retina || late 2013, 13 pouces, i5 2,4GHz, 4 Go, 128 Go || macbook pro 2013
+Ordinateur portable Apple MacBook || A1466, fonctionne, batterie HS || macbook air a1466
+Apple Macbook || Modele A1278 mi-2012 core i5 4 Go 500 Go HDD || macbook pro 2012
+Portable apple || Macbook pro 2012, ssd 240 go, ram 8 go || macbook pro 2012
+Macbook air 2020 || Processeur i3 et non M1. 8 Go 256 Go || macbook air 2020
+Macbook air 2020 || Attention ce n'est pas un M1 mais un Intel i5 || macbook air 2020
+Macbook air 2020 || Version Intel, avant la puce M1. || macbook air 2020
+Macbook air 2020 || Vends mon mac book air 2020 M1 256 Go, 91 % de batterie || macbook air m1
+Macbook air 2020 || Le premier avec la puce Apple Silicon M1 || macbook air m1
+Mac mini || Mac mini 2018 i7 32 Go, 1 To || mac mini 2018
+Mac mini || Mac mini M4 neuf sous blister || mac mini m4
+iMac 21,5 || iMac 21,5 pouces fin 2013 i5 8 Go 1 To || imac 21 2013
+iPhone || iPhone XR 64 Go rouge, batterie 84% || iphone xr
+iPhone || iPhone 8 noir 64 Go, écran fissuré || iphone 8
+iPhone || iPhone en très bon état, 128 Go, vendu avec coque et chargeur. Batterie 100 % || -
+iPhone || Très bon état, iPhone 12 mini 64 Go bleu || iphone 12 mini
+iPhone 13 || C'est un 13 Pro 128 Go bleu alpin || iphone 13 pro
+iPhone 13 || Je le vends pour prendre un 15 Pro || iphone 13
+iPhone 13 || iPhone 13 (pas pro) 128 Go || iphone 13
+iPhone 12 || Capacité 64 Go. Pro max bienvenus en échange || iphone 12
+iPhone 14 || Vendu avec coque iPhone 14 Pro offerte || iphone 14
+iPhone 14 || Marque : Apple | Modèle : iPhone 14 | État : Bon état | iPhone 14 Plus non dispo || iphone 14
+iPhone 11 || Meilleur qu'un iPhone 11 Pro niveau autonomie || iphone 11
+Lot iPhone || iPhone 6, iPhone 7 et iPhone 8 pour pièces || -
+Lot iPhone 2 téléphones || iPhone X et iPhone 11 || -
+Téléphone Apple || iPhone 7 plus 32 Go || iphone 7 plus
+Téléphone portable || Samsung Galaxy A52s 5G 128 Go || galaxy a52s
+Telephone samsung || Modèle SM-G991B, S21 5G 128 Go || galaxy s21
+Téléphone Samsung || Galaxy S20. Écran cassé. || galaxy s20
+Téléphone Xiaomi || Redmi Note 11 Pro 128 Go || redmi note 11 pro
+Samsung Galaxy S23 || S23 Ultra 256 Go noir, avec facture || galaxy s23 ultra
+Samsung Galaxy S23 || S23 128 Go, moins cher que le S23 Ultra || galaxy s23
+Google Pixel || Pixel 6 128 Go noir || google pixel 6
+Pc portable || Lenovo ThinkPad L480, i5-8250U, 8 Go, 256 Go SSD, écran 14 || thinkpad l480
+Pc portable pro || HP Elitebook 830 G5 - i5 8350U - 16 Go - 256 SSD || elitebook 830 g5
+Pc portable HP || HP ProBook 450 G7 i5 10e génération || probook 450 g7
+Pc portable HP || HP Pavilion 15, i5, 8 Go || -
+Pc portable Dell || Latitude E5470 i5 8 Go || latitude 5470
+Pc portable Dell || Dell XPS 13 9360 i7 16 Go || dell xps 9360
+Pc portable Dell || Inspiron 15 3000. Même gabarit qu'un Latitude 5490. || -
+Pc portable lenovo || Lenovo ideapad 3 ryzen 5 8 Go || -
+Pc portable lenovo || Thinkpad e14 gen 2 ryzen 5 || thinkpad e14 gen 2
+Pc portable lenovo || T470s i5 7e gen 8 go 256 go || thinkpad t470s
+Pc portable lenovo || Je cherche à vendre mon ThinkPad X270 i5 8 Go || thinkpad x270
+Ordi portable Lenovo thinkpad || Lenovo thinkpad 14 pouces i5 8eme génération 8 Go 256Go || -
+Lenovo thinkpad i5 || Modèle L14, 10e génération i5-10210U || thinkpad l14 gen 1
+Lenovo thinkpad i5 || T450, batterie morte || thinkpad t450
+Lenovo thinkpad i5 || Avec dock Lenovo compatible T480 T490 || -
+Lenovo thinkpad i5 || i5-8350U, 16 Go, 512 Go, acheté 1200 euros || -
+Lenovo ThinkPad T14 || Gen 1, i5-10310U || thinkpad t14 gen 1
+Lenovo ThinkPad T14 || i7-1165G7, 32 Go || thinkpad t14 gen 2
+Lenovo ThinkPad T14 || Modèle 2022, i5 12e génération || thinkpad t14 gen 3
+Lenovo ThinkPad X13 || Core i5 10e génération, 16 Go, 256 Go || thinkpad x13 gen 1
+Lenovo ThinkPad X1 Carbon || Gen6 i5 8350U 16 Go 256 Go || thinkpad x1 carbon gen 6
+Lenovo ThinkPad X1 Carbon || 5ème génération i7-7600U || thinkpad x1 carbon gen 5
+Lenovo Thinkpad X1 || X1 Carbon 9th Gen, i7-1185G7 || thinkpad x1 carbon gen 9
+Mini PC Lenovo || Thinkcentre M910q i5-7500T 8 Go 256 Go || thinkcentre m910q
+Mini pc || HP elitedesk 800 G3 mini i5-6500T || elitedesk 800 g3 mini
+Mini pc || Beelink N100 16 Go 500 Go || -
+Mini pc dell || Optiplex 7060 micro, i5-8500T || optiplex 7060 micro
+Mini PC HP || Prodesk 400 g4 desktop mini, i5 8500T || prodesk 400 g4 mini
+PC fixe Dell || Optiplex 7010 sff i5 3470 || optiplex 7010
+PC bureau || Dell optiplex 3050 micro i3 || optiplex 3050 micro
+HP EliteDesk 800 G4 || Format mini, i5-8500T || elitedesk 800 g4 mini
+HP EliteDesk 800 G4 || Format SFF i5-8500, port mini DisplayPort || elitedesk 800 g4
+HP Elitebook || 840 G3 i5 6300U 8 Go 256 || elitebook 840 g3
+HP Elitebook || HP EliteBook x360 1030 G2 i5 7e || elitebook x360 1030 g2
+Surface Microsoft || Surface Pro 5 i5 8 Go 256 Go avec clavier || surface pro 5
+Surface Microsoft || Surface Go 2 pentium 4 Go || surface go 2
+Microsoft Surface Pro || Surface Pro 2017 i5 4 Go || surface pro 5
+Microsoft Surface Pro || Clavier compatible Surface Pro 4, 5, 6, 7 || -
+iPad || iPad Air 2 64 Go || ipad air 2
+iPad || iPad mini 5 64 Go wifi || ipad mini 5
+iPad || iPad Pro 12.9 2018 256 Go || ipad pro 12.9 2018
+iPad 2018 || 6e génération 32 Go || ipad 6
+Tablette || iPad 7 32 Go gris || ipad 7
+Tablette Apple || iPad 9ème génération 64 Go, facture || ipad 9
+Tablette Samsung || Galaxy Tab S7 128 Go || galaxy tab s7
+iPad Air || Air 3 - 64 Go || ipad air 3
+iPad Mini || Modèle A1538, 16 Go || ipad mini 4
+iPad Pro || 12,9 pouces, 5e génération, M1, 128 Go || ipad pro 12.9 m1
+iPad Pro || 11 pouces M1 128 Go || ipad pro 11 m1
+Montre Apple || Apple Watch Series 5 44mm || apple watch 5
+Apple Watch || Series 3, 42 mm, GPS || apple watch 3
+Apple Watch || SE 2e génération 44mm || apple watch se 2
+Apple Watch || Bracelet compatible séries 3 4 5 6 7 || -
+Ecouteurs Apple || AirPods Pro 2 USB-C || airpods pro 2
+AirPods || AirPods 2 avec boîtier de charge || airpods 2
+AirPods || Marque : Apple | Modèle : AirPods Pro (2ᵉ génération) | État : Très bon état || airpods pro 2
+Aspirateur Dyson || V11 absolute, batterie changée en 2023 || dyson v11
+Aspirateur Dyson || Modèle V8 avec tous les accessoires, compatibles V7 V10 || dyson v8
+Aspirateur Dyson || Dyson cyclone V10, ne démarre plus || dyson v10
+Aspirateur Dyson || Aspirateur Dyson sans fil. SV14 || dyson v11
+Aspirateur Rowenta || Plus puissant que mon ancien Dyson V8 || -
+Aspirateur robot || Roborock S7, avec station || roborock s7
+Dyson sans fil || Je vends car passé au V15 || -
+Enceinte bluetooth || JBL Charge 5 noire || jbl charge 5
+Enceinte bluetooth || Bose Soundlink Revolve II || bose soundlink revolve 2
+Enceinte connectée || Sonos One SL blanche || sonos one
+Enceinte Sonos || Move 2e génération || sonos move 2
+Casque || Sony WH-1000XM4 noir || sony wh-1000xm4
+Casque bluetooth || Bose QC45 || bose quietcomfort 45
+Casque || Casque de moto taille M || -
+Casque sans fil || Compatible PS5 et Xbox Series X || -
+Perceuse visseuse || Makita DDF484 avec 2 batteries 5 Ah || makita ddf484 + batterie
+Visseuse Dewalt || DCD796 machine seule || dewalt dcd796
+Meuleuse Makita || DGA504 sans batterie || makita dga504
+Outillage Makita || Lot DHP484 et DTD152 avec batteries || -
+Console de jeux || Nintendo Switch Lite grise || nintendo switch lite
+Console de jeux || Xbox Series S 512 Go || xbox series s
+Console || PS3 slim 160 Go avec 5 jeux PS2 || ps3
+Console Playstation || PS5 édition digitale || ps5 digital
+Console Nintendo || 3DS XL rouge || nintendo 3ds xl
+Manette || Manette pour PS5, compatible PC || -
+Jeux PS4 || GTA V et FIFA 23 || ps4
+PS5 || Je la vends pour prendre la PS5 Pro || ps5
+PS5 || Édition standard (lecteur blu-ray). Pas la digitale. || ps5
+PS5 Slim || Sans lecteur || ps5 digital
+PS4 || Ps4 pro 1to très bon état || ps4 pro
+PS4 || Vends PS4 slim 500 Go. Fonctionne aussi sur PS4 Pro || ps4
+Xbox one || Xbox One X 1 To || xbox one x
+Xbox one || Xbox One S 500 Go blanche || xbox one s
+Nintendo Switch || Switch V2, compatible jeux Switch Lite et OLED || nintendo switch
+Nintendo switch || Oled mario edition || nintendo switch oled
+Steam deck || 512 Go LCD || steam deck 512
+Steam deck || 1To oled || steam deck oled 1to
+Raspberry Pi || Pi 4 modèle B 4 Go || raspberry pi 4 4go
+Raspberry pi 4 || Model B 4GB || raspberry pi 4 4go
+Drone DJI || Mini 2 fly more combo || dji mini 2
+Drone || DJI Mavic Air 2 || dji mavic air 2
+Trottinette || Ninebot G30 Max, 25 km/h || trottinette ninebot g30
+Trottinette Xiaomi || Modèle M365, pneu crevé || trottinette xiaomi m365
+Trottinette Xiaomi || Essential, 2 ans || trottinette xiaomi essential
+Carte graphique || RTX 3060 Ti 8 Go MSI || rtx 3060 ti
+Carte graphique MSI || GTX 1660 Super || gtx 1660 super
+Carte graphique || Compatible avec RTX 3070 || -
+Robot cuisine Thermomix || TM31 avec varoma || thermomix tm31
+NAS || Synology DS218+ 2x4 To || synology ds218+
+GoPro || Hero 9 black || gopro hero 9
+Vélo électrique || Moteur Bosch, écran 14 || -
+Livre || iPhone pour les nuls || -
+Télé Samsung || Galaxy S21 en échange || -
+Écran Dell || U2412M, pour OptiPlex 7050 || -
+Chargeur MacBook || MagSafe 2 pour MacBook Air 2015 || -
+Batterie ThinkPad || Pour T480, T470 || -
+Coque iPhone || iPhone 13 Pro || -
+Clavier Surface || Pour Surface Pro 7 || -
+Boîte vide iPhone || iPhone 14 Pro || -
+Carte mère MacBook || A1708 2017 || -
+
+# Le vendeur parle aussi d'autres appareils : celui qu'il s'est acheté, ses accessoires, ses autres annonces.
+MacBook Air || Je le vends car j'ai acheté un MacBook Pro, puce M4, 24 Go. || -
+MacBook Air || MacBook Air 2017 i5 8 Go 128 Go. Vendu car j'ai eu un MacBook Pro M3 par mon entreprise. || macbook air 2017
+MacBook Pro 13 || Modèle 2015, i5, 8 Go, SSD 256 Go. Batterie changée en 2022 par un technicien, facture à l'appui. || macbook pro 2015
+MacBook Pro || Acheté en 2019, modèle 2018, 13 pouces avec Touch Bar || macbook pro 2018
+MacBook Air || 13 pouces, année 2015, macOS Monterey installé, Office 2021 offert || macbook air 2015
+MacBook || MacBook 12 pouces 2016, rose gold, 8 Go, 256 Go || macbook 2016
+MacBook Air || Housse pour MacBook Air, année 2020, offerte. || -
+MacBook Air || Je passe sur un nouveau MacBook Air, puce M3. || -
+MacBook Air || Échange possible contre un MacBook Air, puce M2 || -
+MacBook Air || Je cherche un MacBook Air, année 2020 || -
+MacBook Air || Ordinateur utilisé pour mes études, puce M1, 8 Go de mémoire, 256 Go de stockage || macbook air m1
+MacBook Air || Idéal pour les étudiants, puce M1 très rapide, batterie à 91 % || macbook air m1
+iPad Air || iPad Air 4 64 Go avec Apple Pencil 2e génération et Magic Keyboard || ipad air 4
+iPad Air || 64 Go bleu, avec Apple Pencil 2e génération || -
+iPad Pro 11 || 1ère génération, 64 Go, vendu avec Pencil 2e génération || ipad pro 11 2018
+iPad || 64 Go, 9e génération, vendu avec Apple Pencil 1re génération || ipad 9
+iPhone || Vends iPhone 12 64 Go bleu, batterie 87 %, écran remplacé. Pas de Face ID. Échange possible contre iPhone 13 ou 14 || iphone 12
+iPhone || iPhone 11 noir 64 go. Je l'échange contre un iPhone 12 avec complément || iphone 11
+iPhone || État 8/10, 128 Go, 12 mois de garantie || -
+iPhone 13 || En très bon état, coque et verre trempé posés depuis le premier jour. iPhone 13 128 Go, pas le Pro. || iphone 13
+iPhone 12 || iPhone 12 Pro 128 Go graphite, toujours sous coque || iphone 12 pro
+iPhone 12 || Modèle : iPhone 12 ; capacité : 64 Go. Je vends aussi un iPhone 12 Pro Max || iphone 12
+Samsung Galaxy S21 || S21 Ultra 5G 256 Go, quelques rayures || galaxy s21 ultra
+Samsung Galaxy S21 || S21 5G 128 Go. Pour info l'Ultra est plus grand. || galaxy s21
+PS5 || PS5 standard avec lecteur, manette, câble HDMI 2.1. Raison de la vente : passage sur PS5 Pro. || ps5
+PS5 || Modèle CFI-1216A avec lecteur. Vendue avec 2 jeux : Spider-Man et Gran Turismo 7 || ps5
+PS4 || PS4 Slim 1 To, manette, jeux : Pro Evolution Soccer 2019, FIFA 20 || ps4
+Nintendo Switch || Version 2 (batterie améliorée), avec dock, joy-con, boîte. Jeux : Mario Kart 8, Zelda. || nintendo switch
+Nintendo Switch || Modèle V2, HAC-001(-01), avec tous ses accessoires || nintendo switch
+Nintendo Switch || Je la vends suite à l'achat de la Switch 2 || nintendo switch
+Nintendo Switch || Console Nintendo Switch 2 neuve sous blister || nintendo switch 2
+Steam Deck || Steam Deck LCD 64 Go, SSD remplacé par un 1 To || steam deck 64
+PC portable Lenovo || Lenovo ThinkPad T490, Intel Core i5-8265U, 16 Go DDR4, SSD NVMe 256 Go. Chargeur USB-C Lenovo fourni. Compatible station d'accueil ThinkPad. || thinkpad t490
+PC portable Lenovo || Lenovo V15 G2, i5 11e gen, 8 Go || -
+Ordinateur portable Dell || Dell Latitude 5490 i5-8250U 8 Go 256 Go, dalle comme neuve. J'ai aussi des 7490 à 150 €. || latitude 5490
+Ordinateur portable || HP EliteBook 840 G5, i5, 16 Go. Plusieurs disponibles, également des 830 G5. || elitebook 840 g5
+PC HP || HP EliteDesk 800 G4 Mini, i5-8500T, 16 Go, SSD 256 Go. Idéal serveur, Proxmox, home lab. || elitedesk 800 g4 mini
+Mini PC || Lenovo ThinkCentre M720q, i3-8100T, 8 Go, sans SSD. Boîtier métal, très silencieux. || thinkcentre m720q
+Mini PC Dell || OptiPlex 3070 Micro i5-9500T, 16 Go, 256 Go NVMe || optiplex 3070 micro
+Aspirateur Dyson || Je vends mon Dyson V10 Absolute car j'ai pris le V15. Batterie remplacée il y a 6 mois. || dyson v10
+Aspirateur Dyson || Numéro SV12, moteur HS || dyson v10
+Aspirateur balai || Dyson V7 Motorhead, batterie HS mais le reste est nickel || dyson v7
+Casque Sony || WH-1000XM3 noir, coussinets neufs || sony wh-1000xm3
+Enceinte Sonos || Sonos One Gen 2 noire. Parfait avec une Beam. || sonos one
+Enceinte Marshall || Acton II noire, Bluetooth || marshall acton 2
+Perceuse Dewalt || DCD791, livrée avec 2 batteries 2 Ah, chargeur et coffret || dewalt dcd791 + batterie
+Perceuse Dewalt || DCD796N, machine nue, sans batterie ni chargeur || dewalt dcd796
+Trottinette Xiaomi || Mi Electric Scooter Pro 2, 45 km d'autonomie, pneus pleins || trottinette xiaomi pro 2
+Montre Samsung || Galaxy Watch 4 44 mm, très bon état || galaxy watch 4
+Montre Garmin || Fenix 6X Pro, bracelet neuf || garmin fenix 6x pro
+Carte graphique Asus || RTX 2060 6 Go dual OC, jamais minée. Vendue suite passage RTX 4070 || rtx 2060
+Drone DJI || Mini 3 Pro avec radiocommande RC, 2 batteries || dji mini 3 pro
+GoPro || Hero 8 Black avec 3 batteries, boîtier étanche || gopro hero 8
+Téléphone || Google Pixel 7 128 Go, écran fissuré en bas. Fonctionne parfaitement. || google pixel 7
+Telephone Xiaomi || Redmi Note 10 Pro, 6/128 Go || redmi note 10 pro
+Tablette Samsung || Tab A7 10.4, 32 Go || galaxy tab a7
+Tablette Microsoft || Surface Pro 6 i5 8 Go 128 Go, clavier Type Cover inclus || surface pro 6
+Console Microsoft || Xbox Series X 1 To, une manette. Cause double emploi avec PS5 || xbox series x
+Thinkpad || X1 Carbon Gen 7 i7 16 Go, clavier AZERTY rétroéclairé. Meilleur que le T490 côté poids. || thinkpad x1 carbon gen 7
+Thinkpad X1 Carbon || Clavier rétroéclairé, i7 de 8e génération (i7-8550U), 16 Go || thinkpad x1 carbon gen 6
+Pc portable gamer || Asus ROG Strix, RTX 3060, i7, 16 Go || -
+Casque VR || Meta Quest 2 128 Go avec sa boîte || meta quest 2
+Apple || Vends iPhone SE 2020 64 Go noir || iphone se 2020
+MacBook Pro 2020 || Vendu avec sa boîte. Écran 13 pouces, puce M1, 16 Go, 512 Go || macbook pro m1
+Sonos Beam || Barre de son 2e génération, compatible Dolby Atmos || sonos beam 2
+Lenovo ThinkPad L14 || Génération 2, Ryzen 5 PRO 5650U, 16 Go || thinkpad l14 gen 2
+
+# Sans ponctuation, comme beaucoup de vendeurs écrivent.
+MacBook Air || vends macbook air 13 pouces 2020 tres bon etat batterie 90 pourcents puce m1 8go 256go chargeur inclus || macbook air m1
+MacBook Air || Bonjour je vends mon macbook air il est en tres bon etat il fonctionne parfaitement c'est le modele de 2017 avec 8go de ram et 128 go ssd || macbook air 2017
+MacBook Pro || macbook pro retina 13 pouces debut 2015 i5 2,7ghz 8go ram 256go ssd batterie a changer chargeur d'origine || macbook pro 2015
+MacBook Pro || Macbook pro 2019 touch bar 15 pouces i7 16go 512 quelques rayures sur le capot || macbook pro 2019 15
+Ordinateur portable || vends ordinateur portable lenovo thinkpad t470 i5 8go ram ssd 256 fonctionne tres bien chargeur fourni || thinkpad t470
+Ordinateur portable || Pc portable pro de marque HP elitebook 840 g3 ecran 14 pouces i5 6300u 8go ram 256go ssd windows 10 pro || elitebook 840 g3
+Ordinateur portable || pc en bon etat de fonctionnement dell latitude e7470 i5 8go ssd 256 batterie ok || latitude 7470
+Pc portable lenovo || Bonjour je vend un pc portable Lenovo modèle T14 gen 1 i5 10210u 16go 512go très bon état général || thinkpad t14 gen 1
+Pc portable lenovo || Ordinateur reconditionné grade A Lenovo ThinkPad T490 Intel Core i5-8365U RAM 16 Go SSD 512 Go Windows 11 Pro || thinkpad t490
+Pc portable lenovo || ordinateur 15 pouces i3 4go 1to hdd lent à remettre en état || -
+iPhone || vends iphone 12 64go noir debloque tout operateur ecran nickel batterie 85 pourcent || iphone 12
+iPhone || Bonjour je vends mon iphone 11 pro max 256 go vert nuit il a une petite rayure sinon impeccable || iphone 11 pro max
+iPhone || Je vends mon telephone car j'ai eu un iphone 15 pour mon anniversaire il marche tres bien 64go || -
+iPhone || tres bon etat 128go batterie neuve avec boite et facture || -
+iPhone 13 || Iphone 13 128go bleu comme neuf toujours eu une coque je prend un 15 pro donc je le vend || iphone 13
+iPhone 12 || iphone 12 pro max en realite je me suis trompé dans le titre 128go || iphone 12 pro max
+Samsung || galaxy s21 ultra 256 go noir dos fissuré mais marche nickel || galaxy s21 ultra
+Samsung || vends telephone samsung s20 fe 128 go lavande avec sa boite || galaxy s20 fe
+Samsung || tv 55 pouces 4k achetée en 2021 || -
+PS5 || ps5 edition standard avec lecteur 825 go deux manettes et trois jeux || ps5
+PS5 || ps5 version digital sans lecteur avec une manette || ps5 digital
+Playstation || vends ps4 pro 1to avec une manette et cable || ps4 pro
+Playstation || Vends ps4 slim 500go une manette 3 jeux fifa 21 gta 5 et pro evolution soccer 2019 || ps4
+Nintendo || vends nintendo switch oled blanche avec boite deux joycons || nintendo switch oled
+Nintendo Switch || switch v2 rouge et bleu dock et manettes j'ai acheté la oled donc elle me sert plus || nintendo switch
+Nintendo Switch || Vends ma switch car je vais acheter la switch 2 || nintendo switch
+Dyson || aspirateur dyson v8 absolute batterie a remplacer il tient 5 minutes || dyson v8
+Aspirateur dyson || Je vend mon dyson v11 il s'éteint au bout de 10 secondes surement la batterie || dyson v11
+Aspirateur dyson || Dyson V6 acheté 400€ en 2016 fonctionne encore || dyson v6
+Mini pc || Lenovo thinkcentre m720q i5 8400t 8go 256go ssd parfait pour proxmox || thinkcentre m720q
+Mini pc || mini pc hp prodesk 400 g5 mini i5 9500t 16 go 512 nvme || prodesk 400 g5 mini
+Unité centrale || dell optiplex 7060 micro i5 8500t 16go 256go || optiplex 7060 micro
+Unité centrale dell || optiplex 3050 format micro i3 7100t 8go || optiplex 3050 micro
+Casque bose || Bose QC35 II noir coussinets neufs || bose quietcomfort 35
+Casque Bose || quietcomfort 45 blanc avec etui || bose quietcomfort 45
+Enceinte bose || soundlink mini 2 avec sa station || bose soundlink mini 2
+Enceinte JBL || jbl charge 4 bleue charge lente || jbl charge 4
+Visseuse makita || makita dhp484 nue sans batterie || makita dhp484
+Visseuse makita || Makita DDF484 avec deux batteries 5ah et chargeur || makita ddf484 + batterie
+Carte graphique || rtx 3070 msi gaming x trio 8go très peu servie || rtx 3070
+Carte graphique || vends ma gtx 1660 super car j'ai pris une rtx 4060 || gtx 1660 super
+Montre connectée || apple watch series 7 45mm gps minuit || apple watch 7
+Apple Watch || serie 8 41 mm gps cellular batterie 92% || apple watch 8
+Apple Watch || apple watch ultra premiere generation bracelet alpin || apple watch ultra
+iPad || ipad 2018 6eme generation 32go wifi || ipad 6
+iPad || ipad air 2 16go gris ecran fissuré || ipad air 2
+iPad || tablette tres peu servie 64 go wifi vendue avec housse et stylet || -
+AirPods || airpods 2 avec boitier de charge || airpods 2
+AirPods Pro || airpods pro deuxieme generation usb c || airpods pro 2
+Surface || microsoft surface pro 7 i5 8go 128 go avec clavier || surface pro 7
+Trottinette xiaomi || m365 pro batterie faible || trottinette xiaomi m365 pro
+Drone || dji mini 2 fly more combo || dji mini 2
+GoPro || gopro hero 9 black ecran arriere fissuré || gopro hero 9
+Liseuse || kindle paperwhite 2021 || -
+Ecran dell || Ecran dell p2419h 24 pouces || -
+Lot informatique || 3 thinkpad t480 et 2 latitude 5490 en panne || -

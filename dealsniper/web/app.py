@@ -32,6 +32,7 @@ from ..catalog import known_model, quantity
 from ..config import DEFAULT_SAVED_SEARCHES, DESIRABLE_BRANDS, config_file, data_dir, env, load_config, write_text
 from ..costs import cost_of, offer_for
 from ..db import Database
+from ..described import told_model
 from ..geo import Geo
 from ..market import monthly_quotes, quote_key
 from ..ranking import mark_copies, rank_item
@@ -491,6 +492,8 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
         now = datetime.now(UTC)
         for item in items:
             item["rank"] = rank_item(item, config, tastes, now)
+            if told := told_model(str(item.get("title") or ""), str(item.get("description") or "")):
+                item["told_model"] = told
         mark_copies(items)
         return config, center
 
@@ -512,7 +515,8 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
         title = str(ad.get("title") or "")
         if quantity(title) != 1:
             return None
-        return (ad.get("market") or {}).get("model") or quote_key(title, current_config())
+        return (ad.get("market") or {}).get("model") or \
+            quote_key(title, current_config(), description=str(ad.get("description") or ""))
 
     @app.get("/")
     def index():

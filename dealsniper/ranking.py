@@ -104,7 +104,8 @@ def promise(ad: Ad, config: dict[str, Any] | None = None) -> tuple[bool, bool, f
     """Ordre d'analyse (le plus petit d'abord), utile quand le budget IA ou le plafond d'annonces s'arrête en route :
     veilles, puis appareils au meilleur bénéfice espéré, puis pièces et accessoires. Avant, les moins chères passaient
     d'abord : un support à 6 € devant un ThinkPad T480 à 90 €."""
-    cost, reference, accessory = cost_of(ad, config), reference_price(ad.title, config), is_accessory(ad.signals)
+    cost, reference = cost_of(ad, config), reference_price(ad.title, config, ad.description)
+    accessory = is_accessory(ad.signals)
     typical = value_before_ai(ad.title, ad.description, ad.market or {}, reference)
     points = float(UNKNOWN)  # valeur inconnue : après les bonnes affaires probables, avant ce qui est trop cher
     if cost and typical and not accessory:
@@ -133,7 +134,7 @@ def rank_item(item: Mapping[str, Any], config: dict[str, Any] | None = None,
     signals = item.get("signals") or []
     accessory = is_accessory(signals)
     quoted = market.get("median") and not market.get("truncated")
-    reference = None if deep or quoted else reference_price(title, config)
+    reference = None if deep or quoted else reference_price(title, config, description)
     checked = (deep.get("arnaque") or {}).get("niveau")  # risque d'arnaque jugé par l'onglet Analyse
 
     cost = cost_of(dict(item), config)

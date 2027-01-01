@@ -425,7 +425,7 @@ function textMatcher(raw) {
   const banned = words.filter((w) => /^-./.test(w))
     .map((w) => new RegExp(`(^|[^a-z0-9])${w.slice(1).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
   return (ad) => {
-    ad._text ??= normalizeFr([ad.title, ad.description, ad.location, ad.category, siteName(ad.source)].join(" "));
+    ad._text ??= normalizeFr([ad.title, ad.told_model, ad.description, ad.location, ad.category, siteName(ad.source)].join(" "));
     return wanted.every((w) => ad._text.includes(w)) && !banned.some((re) => re.test(ad._text));
   };
 }
@@ -611,6 +611,9 @@ function notesBlock(ad) {
     ${note("Demande", a.facilite_vente, "Facilité de vente (10 = très recherché, part en quelques jours)")}</div>`;
 }
 
+// Titre, suivi du modèle quand seule la description le donne : « PC portable Lenovo (ThinkPad T480) ».
+const titleOf = (ad) => tagsOf(ad) + esc(ad.title)
+  + (ad.told_model ? ` <span class="told" title="Modèle lu dans la description">(${esc(ad.told_model)})</span>` : "");
 const tagsOf = (ad) => (ad.gone ? `<span class="gone-badge" title="Vérifiée le ${esc(frDate(ad.checked_at))} : vendue ou supprimée">Plus en ligne</span> ` : "")
   + (ad.watched ? '<span class="tag-badge" title="Correspond à une de vos veilles">Veille</span> ' : "");
 
@@ -635,7 +638,7 @@ function adCard(ad) {
     </div>
     <div class="body">
       <div class="c-main">
-        <a class="title" ${link}>${tagsOf(ad)}${esc(ad.title)}</a>
+        <a class="title" ${link}>${titleOf(ad)}</a>
         ${siteLine(ad)}
       </div>
       <div class="c-money">${statsBlock(ad)}${cardAdvice(ad)}</div>
@@ -725,6 +728,7 @@ function showDetails(uid) {
         ${ad.status === "rejected" ? `<p class="reason">Écartée par vos filtres : ${esc(ad.reason || "")}</p>` : verdictBlock(ad.rank)}
         <div class="d-cards">
           ${card("Estimation", `
+            ${row("Modèle", ad.told_model ? `${esc(ad.told_model)} <span class="muted">(lu dans la description)</span>` : "")}
             ${row("Panne probable", esc(a.panne_probable || ""))}
             ${row("Pièce estimée", a.cout_piece_estime ? euros(a.cout_piece_estime) : "")}
             ${row(...quoteCells(ad.market))}
@@ -956,7 +960,7 @@ async function deepMarket(uid) {
 function repairLinks(ad) {
   const a = ad.analysis || {};
   if (a.type_affaire === "revente_directe") return "";
-  const model = (ad.market && !ad.market.high && ad.market.model) || ad.title.split(/[-–|,(]/)[0].trim().split(/\s+/).slice(0, 4).join(" ");
+  const model = (ad.market && !ad.market.high && ad.market.model) || ad.told_model || ad.title.split(/[-–|,(]/)[0].trim().split(/\s+/).slice(0, 4).join(" ");
   const fault = String(a.panne_probable || "").toLowerCase();
   const part = ["batterie", "écran", "ecran", "clavier", "ssd", "chargeur", "ventilateur", "charnière", "nappe", "alimentation",
     "carte", "port", "moteur", "dalle"].find((w) => fault.includes(w)) || "";
