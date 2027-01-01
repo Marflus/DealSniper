@@ -16,6 +16,7 @@ import threading
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from itertools import islice
 from typing import Any
 
 import httpx
@@ -35,6 +36,7 @@ from .runlock import run_lock
 from .sites import Site, load_sites, switched_off
 from .sites import skipped as skipped_sites
 from .sites.base import SiteProblem
+from .utils.products import search_name
 
 SITE_LABELS = {"ebay": "eBay", "leboncoin": "Leboncoin", "vinted": "Vinted", "facebook": "Facebook"}
 
@@ -72,6 +74,10 @@ def plain_reason(exc: Exception) -> str | None:
 def full_pass(config: dict[str, Any]) -> bool:
     """Passage complet (toutes les recherches), et non une recherche ponctuelle ou enregistrée."""
     return not config["filters"].get("query_groups")
+
+
+def _total(searches: list[tuple[str, int]]) -> int:
+    return sum(found for _, found in searches)
 
 
 class RunCancelled(Exception):
@@ -132,14 +138,13 @@ class Engine:
         show = self.progress.update
         show(site.label, "recherche…")
         planned = len(site.cfg.get("searches") or [])
-        totals = {"done": 0, "ads": 0}
+        searches: list[tuple[str, int]] = []  # (recherche, annonces trouvées), dans l'ordre
 
         def on_search(query: str, found: int) -> None:
-            totals["done"] += 1
-            totals["ads"] += found
+            searches.append((query, found))
             self.progress.log_search(site.label, query, found)
-            step = f" ({totals['done']}/{planned})" if planned else ""
-            show(site.label, f'Recherche "{query}"{step} — {found} annonces · {totals["ads"]} au total')
+            step = f" ({len(searches)}/{planned})" if planned else ""
+            show(site.label, f'Recherche "{query}"{step} — {found} annonces · {_total(searches)} au total')
             if self.stopping.is_set():
                 raise RunCancelled  # arrêt demandé : on n'attend pas la fin des recherches de ce site
 
@@ -150,8 +155,9 @@ class Engine:
         except RunCancelled:
             listed = []
         if self.stopping.is_set():  # annulé pendant la recherche : rien n'est enregistré
-            return {"listées": max(len(listed), totals["ads"]), "nouvelles": 0, "retenues": 0,
+            return {"listées": max(len(listed), _total(searches)), "nouvelles": 0, "retenues": 0,
                     "analysées": 0, "notifiées": 0}
+        await self._note_searches(site, listed, searches)
         uids = [ad.uid for ad in listed]
         RUN_UIDS.update(uids)
         unseen = await self.db.unseen(uids)
@@ -202,6 +208,21 @@ class Engine:
         await self._count_failures(result.failed, prints)
         stats.update(analysées=len(result.analyzed), notifiées=len(sent))
         return stats
+
+    async def _note_searches(self, site: Site, listed: list[Ad], searches: list[tuple[str, int]]) -> None:
+        """Chaque annonce retient la recherche qui l'a trouvée : l'onglet Recherches montre ce que chacune rapporte.
+        Les sites rendent leurs annonces dans l'ordre des recherches ; un site qui compte autrement est laissé."""
+        if _total(searches) > len(listed):
+            return
+        ads, planned, ran = iter(listed), iter(site.cfg.get("searches") or []), []
+        for query, found in searches:
+            search: dict[str, Any] = next((search for search in planned if search.get("query") == query), {})
+            name = search_name(query, search.get("condition"))  # eBay : « pour pièces » et « occasion » à part
+            for ad in islice(ads, found):
+                ad.query = name
+            if found or not site.problem:
+                ran.append(name)
+        await self.db.note_searches(site.name, ran)
 
     async def _notify(self, ads: list[Ad]) -> set[str]:
         """Envoie les alertes ; renvoie les annonces signalées. Un échec n'emporte jamais les notes payées à l'IA."""

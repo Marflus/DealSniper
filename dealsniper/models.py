@@ -31,6 +31,7 @@ class Ad:
     analysis: dict[str, Any] | None = None             # renseigné par analyzer.py
     watched: bool = False                              # correspond à une veille (watch.py) : notifiée d'office
     ends_at: str | None = None                         # fin d'enchère (ISO) pour le rappel
+    query: str = ""                                    # recherche qui l'a trouvée (engine.py)
 
     @property
     def shippable(self) -> bool:

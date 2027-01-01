@@ -147,6 +147,7 @@ function showTab(tab) {
   else if (tab === "stats") loadStats();
   else if (!["ads", "search"].includes(tab) && !settings) loadSettings();
   if (tab === "saved") refreshLoops();
+  if (["searches", "saved"].includes(tab)) loadSearchYield();
   if (["ads", "search"].includes(tab) && allAds.length + searchResults.length) renderAds(true);
   store.set("tab", tab);
 }
@@ -740,6 +741,7 @@ function showDetails(uid) {
             ${row("Remise", delivery(ad).label)}
             ${row("Vente", ad.price_mode === "enchere" ? "Enchère (prix provisoire)" : "Prix fixe")}
             ${row("En ligne ?", ad.checked_at ? `${ad.gone ? "Non, disparue" : "Oui"} <span class="muted">(vérifié le ${esc(frDate(ad.checked_at))})</span>` : "")}
+            ${row("Recherche", esc(ad.query))}
             ${row("Repérée", seen && !isNaN(seen) ? seen.toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" }) : "")}
             ${row("Annonces identiques", (ad.copies || []).map((c, i) => `<a href="${esc(c.url)}" target="_blank" rel="noopener">n° ${i + 2}</a>`).join(" · "))}`)}
           ${card("Vendeur", sellerRows(ad.seller, row))}
@@ -1486,6 +1488,59 @@ document.addEventListener("keydown", (e) => {
 });
 
 // ---------- Recherches ----------
+// Ce que chaque recherche a rapporté en 30 jours : { "thinkpad t480": { vinted: { found, good, since } } }.
+let searchYield = {};
+const IDLE_DAYS = 14;  // comptée depuis assez longtemps pour dire qu'une recherche ne rapporte rien
+const daysSince = (iso) => Math.round((Date.now() - new Date(iso)) / 864e5);
+const period = (since) => (daysSince(since) >= 30 ? "En 30 jours" : `Depuis le ${frDate(since)}`);
+const YIELD_CONDITIONS = { parts: " (pour pièces)", used: " (occasion)" };
+
+function yieldOf(site, query, condition) {
+  const name = String(query || "").trim().toLowerCase().split(/\s+/).join(" ");
+  const counted = (key, ebay) => Object.entries(searchYield[key] || {})
+    .filter(([s]) => (s === "ebay") === ebay && (site === "common" || s === site));
+  // eBay cherche aussi par état : « thinkpad (pour pièces) » et « thinkpad (occasion) » sont deux recherches.
+  const sites = [...counted(name + (YIELD_CONDITIONS[condition] || ""), true), ...counted(name, false)];
+  if (!sites.length) return null;  // pas lancée depuis que c'est compté
+  const sum = (key) => sites.reduce((total, [, r]) => total + r[key], 0);
+  const since = sites.map(([, r]) => r.since).sort()[0], found = sum("found"), good = sum("good");
+  return { found, good, since, idle: !good && daysSince(since) >= IDLE_DAYS,
+           title: [`${period(since)} : ${plural(good, "annonce")} à acheter ou à négocier, sur ${plural(found, "trouvée")}`,
+                   ...sites.map(([name, r]) => `${siteName(name)} : ${r.good} sur ${r.found}`)].join("\n") };
+}
+
+function yieldCell(site, query, condition) {
+  const y = yieldOf(site, query, condition);
+  return `<span class="yield ${y && y.good ? "on" : ""}" ${y && y.idle ? "data-idle" : ""} title="${esc(y ? y.title : "")}">${
+    !y ? "" : y.found ? `<b>${y.good}</b> ${y.good > 1 ? "bonnes" : "bonne"} sur ${y.found}` : "aucune annonce"}</span>`;
+}
+
+// Cellules à jour après chargement ou changement du texte d'une recherche, et bouton « sans bonne affaire ».
+function showSearchYield() {
+  document.querySelectorAll("#sites .search-list .search-row").forEach((row) => {
+    const value = (field) => row.querySelector(`[data-field=${field}]`)?.value;
+    row.querySelector(".yield").outerHTML = yieldCell(row.closest("[data-site]").dataset.site, value("query"), value("condition"));
+  });
+  const idle = document.querySelectorAll("#sites .yield[data-idle]").length, chip = $("#search-idle");
+  chip.hidden = !idle;
+  if (!idle) chip.classList.remove("on");
+  chip.querySelector("b").textContent = idle;
+  filterSearches();
+  document.querySelectorAll("#saved-list [data-saved]").forEach(savedHint);
+}
+
+async function loadSearchYield() {
+  try { searchYield = (await api("/api/searches/results")).results; } catch { return; }  // simple indication
+  if (settings) showSearchYield();
+}
+
+function filterSearches() {
+  const q = $("#search-filter").value.trim().toLowerCase(), idle = $("#search-idle").classList.contains("on");
+  document.querySelectorAll("#sites .search-list .search-row").forEach((row) => {
+    row.hidden = (q && !row.querySelector(".q").value.toLowerCase().includes(q)) || (idle && !row.querySelector("[data-idle]"));
+  });
+}
+
 function searchRow(site, row) {
   const fields = SEARCH_FIELDS[site] || SEARCH_FIELDS.default;
   const known = new Set(fields);
@@ -1506,7 +1561,7 @@ function searchRow(site, row) {
     if (f === "max_price") return `<span class="affix"><input data-field="max_price" type="number" min="0" value="${esc(row[f] ?? "")}" placeholder="max"><i>€</i></span>`;
     return `<input data-field="${f}" value="${esc(row[f] ?? "")}" placeholder="${FIELD_LABELS[f] || f}">`;
   });
-  return `<div class="search-row" data-extra="${esc(JSON.stringify(extra))}">${cells.join("")}
+  return `<div class="search-row" data-extra="${esc(JSON.stringify(extra))}">${cells.join("")}${yieldCell(site, row.query, row.condition)}
     <button class="icon danger" data-remove title="Supprimer cette recherche">🗑</button></div>`;
 }
 
@@ -1518,8 +1573,9 @@ const sortSearches = (rows) => [...rows].sort((x, y) =>
 function searchTable(key, rows) {
   const fields = SEARCH_FIELDS[key] || SEARCH_FIELDS.default;
   const label = (f) => (key === "common" && f === "condition" ? "État (eBay)" : FIELD_LABELS[f] || f);
-  return `<div class="site-body" style="--cols: ${fields.map((f) => (f === "query" ? "minmax(0, 2fr)" : f === "max_price" ? "120px" : "minmax(0, 1fr)")).join(" ")} 38px">
-        <div class="search-row head">${fields.map((f) => `<span>${label(f)}</span>`).join("")}<span></span></div>
+  return `<div class="site-body" style="--cols: ${fields.map((f) => (f === "query" ? "minmax(0, 2fr)" : f === "max_price" ? "120px" : "minmax(0, 1fr)")).join(" ")} 128px 38px">
+        <div class="search-row head">${fields.map((f) => `<span>${label(f)}</span>`).join("")}
+          <span title="Annonces à acheter ou à négocier, parmi celles trouvées. Une annonce trouvée par deux recherches compte pour la première.">En 30 jours</span><span></span></div>
         <div class="search-list">${sortSearches(rows).map((r) => searchRow(key, r)).join("")}</div>
         <button class="add" data-add-search>＋ Ajouter une recherche</button>
       </div>`;
@@ -1558,11 +1614,13 @@ function renderSites() {
       ${searchTable(name, site.searches || [])}
     </div>`;
   }).join("");
+  showSearchYield();
 }
 
 function updateSiteCount(card) {
   const n = card.querySelectorAll(".search-list .search-row").length;
-  card.querySelector("[data-count]").textContent = `${n} recherche${n > 1 ? "s" : ""}`;
+  card.querySelector("[data-count]").textContent = plural(n, "recherche");
+  showSearchYield();
 }
 
 $("#sites").addEventListener("click", (e) => {
@@ -1587,12 +1645,11 @@ $("#sites").addEventListener("change", (e) => {
       e.target.checked ? `+ ${n} communes` : "· sans les communes";
   }
 });
-$("#search-filter").addEventListener("input", () => {
-  const q = $("#search-filter").value.trim().toLowerCase();
-  document.querySelectorAll("#sites .search-list .search-row").forEach((row) => {
-    row.hidden = q && !row.querySelector(".q").value.toLowerCase().includes(q);
-  });
+$("#sites").addEventListener("input", (e) => {
+  if (e.target.matches("[data-field=query], [data-field=condition]")) showSearchYield();
 });
+$("#search-filter").addEventListener("input", filterSearches);
+$("#search-idle").addEventListener("click", () => { $("#search-idle").classList.toggle("on"); filterSearches(); });
 
 // ---------- Catégories (liste à gauche, détail à droite) ----------
 let selectedCategory = 0;
@@ -1807,10 +1864,20 @@ function savedCard(s) {
 }
 
 function savedHint(card) {
-  const n = getTags(card.querySelector('[data-s="queries"]')).length;
+  const queries = getTags(card.querySelector('[data-s="queries"]')), n = queries.length;
   card.querySelector("[data-s-hint]").textContent = n
-    ? `${n} modèle${n > 1 ? "s" : ""} : ${n} recherche${n > 1 ? "s" : ""} par site actif, au rythme poli habituel.`
+    ? `${plural(n, "modèle")} : ${plural(n, "recherche")} par site actif, au rythme poli habituel. ${savedYield(queries, card.querySelector('[data-s="condition"]').value)}`
     : "Ajoutez au moins un modèle (Entrée après chaque mot).";
+}
+
+// « En 30 jours : 3 bonnes sur 120 trouvées, rien d'intéressant pour m93p, m715q. »
+function savedYield(queries, condition) {
+  const counted = queries.map((q) => ({ q, ...yieldOf("common", q, condition) })).filter((y) => y.since);
+  if (!counted.length) return "";
+  const sum = (key) => counted.reduce((total, y) => total + y[key], 0), good = sum("good");
+  const idle = counted.filter((y) => y.idle).map((y) => y.q);
+  return `${period(counted.map((y) => y.since).sort()[0])} : ${plural(good, "bonne")} sur ${plural(sum("found"), "trouvée")}`
+    + `${idle.length ? `, rien d'intéressant pour ${idle.slice(0, 8).join(", ")}${idle.length > 8 ? "…" : ""}` : ""}.`;
 }
 
 function addSavedCard(s) {

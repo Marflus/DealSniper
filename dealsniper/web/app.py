@@ -17,6 +17,7 @@ import logging
 import shutil
 import threading
 import time
+from collections import Counter
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -35,7 +36,7 @@ from ..db import Database
 from ..described import told_model
 from ..geo import Geo
 from ..market import monthly_quotes, quote_key
-from ..ranking import mark_copies, rank_item
+from ..ranking import BARGAIN, BUY, mark_copies, rank_item
 from ..sites.base import snapshot_path
 from ..utils.products import matches_query, query_words
 from ..utils.text import normalize
@@ -567,6 +568,20 @@ def create_app(demo: bool = False, loops_enabled: bool = False) -> Flask:
     def stats():
         with database() as db:
             return jsonify(db.stats(request.args.get("days", 30, type=int), prepare=_realistic))
+
+    @app.get("/api/searches/results")
+    def what_searches_bring():
+        """Ce que chaque recherche a rapporté en 30 jours : {recherche: {site: {found, good, since}}}. Une bonne
+        affaire est « à acheter » ou « à négocier », comme dans la liste."""
+        with database() as db:
+            searches, items = db.found_by_search(), db.search(status="analyzed")
+        prepare(items)
+        good = Counter((item.get("source"), item.get("query")) for item in items
+                       if item["rank"]["verdict"] in (BUY, BARGAIN))
+        results: dict[str, dict[str, Any]] = {}
+        for site, query, found, since in searches:
+            results.setdefault(query, {})[site] = {"found": found, "good": good[site, query], "since": since}
+        return jsonify(results=results)
 
     @app.get("/api/preferences")
     def preferences():

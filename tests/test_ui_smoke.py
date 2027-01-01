@@ -116,6 +116,50 @@ def test_main_interactions(server):
     assert errors == [] and refused == []
 
 
+def test_searches_tab_tells_what_each_search_brings(server):
+    """Onglet Recherches : bonnes affaires de chaque recherche, et celles qui n'en donnent pas."""
+    import asyncio
+
+    from dealsniper.models import Ad
+
+    sync_api = pytest.importorskip("playwright.sync_api")
+    errors = []
+    useful, useless, fresh = (search["query"] for search in load_config()["sites"]["ebay"]["searches"][:3])
+    with Database(data_dir() / "dealsniper.db") as db:
+        ad = Ad(title="Dell Latitude 7490", url="https://www.ebay.fr/itm/100000000003", source="ebay", price=60,
+                query=f"{useful} (pour pièces)", analysis={"score_rentabilite": 8, "valeur_revente_estimee": 200,
+                                                           "type_affaire": "revente_directe"})
+        asyncio.run(db.remember(ad, "analyzed"))
+        asyncio.run(db.note_searches("ebay", [f"{query} (pour pièces)" for query in (useful, useless, fresh)]))
+        db._sql("UPDATE searches SET since = '2020-01-01T00:00:00+00:00' WHERE query NOT LIKE ?", (f"{fresh}%",))
+    with sync_api.sync_playwright() as p:
+        browser = _browser(p)
+        page = browser.new_page()
+        page.on("pageerror", lambda exc: errors.append(str(exc)))
+        page.goto(server)
+        page.click(".tab[data-tab=searches]")
+        rows = page.locator('#sites [data-site=ebay] .search-list .search-row')
+
+        def brought(query):
+            row = next(r for r in rows.all() if r.locator(".q").input_value() == query)
+            return row.locator(".yield").inner_text()
+
+        sync_api.expect(page.locator("#search-idle")).to_have_text("Sans bonne affaire 1")
+        assert brought(useful) == "1 bonne sur 1"
+        assert brought(useless) == brought(fresh) == "aucune annonce"  # `fresh` : lancée depuis trop peu de temps
+        page.click("#search-idle")
+        assert [r.locator(".q").input_value() for r in rows.all() if r.is_visible()] == [useless]
+        page.click("#search-idle")
+        row = next(r for r in rows.all() if r.locator(".q").input_value() == useful)
+        row.locator("[data-field=condition]").select_option("used")  # une autre recherche eBay, pas encore lancée
+        sync_api.expect(row.locator(".yield")).to_have_text("")
+        row.locator("[data-field=condition]").select_option("parts")
+        sync_api.expect(row.locator(".yield")).to_have_text("1 bonne sur 1")
+        sync_api.expect(page.locator("#save-status")).to_have_text("Tout est enregistré")  # rien n'a été modifié
+        browser.close()
+    assert errors == []
+
+
 def test_saved_searches_tab(server):
     """Onglet Enregistrées : exemples affichés, nouvelle recherche créée, enregistrée, lancée."""
     sync_api = pytest.importorskip("playwright.sync_api")

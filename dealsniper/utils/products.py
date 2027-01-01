@@ -223,6 +223,14 @@ _QUERY_STOPWORDS = {"de", "du", "des", "la", "le", "les", "et", "avec", "sans", 
                     "un", "une", "d", "l", "ou", "sur", "taille", "pointure", "t"}
 
 
+_CONDITIONS = {"parts": " (pour pièces)", "used": " (occasion)"}
+
+
+def search_name(query: str, condition: str | None = None) -> str:
+    """Nom d'une recherche, quelle que soit la casse, avec l'état demandé à eBay : « thinkpad (pour pièces) »."""
+    return " ".join(query.lower().split()) + _CONDITIONS.get(condition or "", "")
+
+
 def query_words(query: str) -> list[str]:
     """Mots significatifs d'une recherche (« chaussures blanches taille 43 » → chaussure, blanche, taille, 43)."""
     words = [w.strip("'-") for w in _WORD_RE.findall(tidy(query))]

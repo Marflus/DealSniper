@@ -11,6 +11,7 @@ from datetime import UTC, date, datetime, timedelta
 from itertools import count
 from typing import Any
 
+from .config import DEFAULT_SAVED_SEARCHES, DESIRABLE_BRANDS
 from .db import Database
 from .models import Ad
 
@@ -103,6 +104,12 @@ DEMO_ADS = [
         reason="mot exclu : icloud", location="Paris 75015", category="PC portables grand public"),
 ]
 
+# Recherches enregistrées et de config.example.yaml, pour montrer ce que chacune rapporte.
+# Valeur : l'état demandé à eBay.
+DEMO_SEARCHES = {**dict.fromkeys((*DEFAULT_SAVED_SEARCHES[0]["queries"], "thinkcentre")),
+                 **dict.fromkeys(("bose", "dell latitude", "dyson", "hp elitebook", "macbook", "sonos", "thinkpad"),
+                                 "parts")}
+
 DEMO_PURCHASES: list[dict[str, Any]] = [
     {"title": "Lenovo ThinkPad T470 — sans SSD", "source": "leboncoin", "model": "thinkpad t470",
      "buy_price": 70, "repair_cost": 25, "estimated_resale": 190, "sold_price": 185, "hours_spent": 3,
@@ -115,29 +122,42 @@ DEMO_PURCHASES: list[dict[str, Any]] = [
 ]
 
 
+def _ago(hours: float) -> str:
+    return (datetime.now(UTC) - timedelta(hours=hours)).isoformat(timespec="seconds")
+
+
 def seed(db: Database) -> None:
     """Remplit une base vide avec les annonces et achats de démonstration."""
     import asyncio
 
     if db.search(limit=1):
         return
-    from .config import DESIRABLE_BRANDS
+    from .catalog import search_targets
     from .filters import BRAND_SIGNAL
+    from .utils.products import search_name
     from .utils.text import first_keyword, normalize
+
+    def name(query: str, site: str) -> str:
+        return search_name(query, DEMO_SEARCHES[query] if site == "ebay" else None)
 
     for i, (ad, status, reason, hours, before) in enumerate(DEMO_ADS):
         brand = first_keyword(normalize(ad.title), DESIRABLE_BRANDS)
         if brand and status == "analyzed":  # comme le vrai filtre : signal « marque recherchée »
             ad.signals = [f"{BRAND_SIGNAL} {brand}"]
+        ad.query = next((name(query, ad.source) for query in DEMO_SEARCHES
+                         if search_targets(query, ad.title, ad.model)), "")
         price, ad.price = ad.price, before or ad.price
         asyncio.run(db.remember(ad, status, reason=reason))
-        found = (datetime.now(UTC) - timedelta(hours=hours)).isoformat(timespec="seconds")
+        found = _ago(hours)
         db._sql("UPDATE seen SET first_seen = ?, seen_at = ? WHERE uid = ?", (found, found, ad.uid))
         if before:
             db.record_price_drops({ad.uid: price}, 15)
         ad.price = price
         if i in (0, 2):  # un favori, pour montrer la vue « Favoris »
             db.mark(ad.uid, favorite=True)
+    for site in ("ebay", "leboncoin", "vinted"):
+        asyncio.run(db.note_searches(site, [name(query, site) for query in DEMO_SEARCHES]))
+    db._sql("UPDATE searches SET since = ?", (_ago(20 * 24),))
     today = date.today()
     for demo in DEMO_PURCHASES:  # dates relatives à aujourd'hui : achat toujours avant la revente
         purchase = {k: v for k, v in demo.items() if not k.endswith("_days_ago")}

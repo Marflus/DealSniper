@@ -195,6 +195,30 @@ def test_preferences_from_favorites_and_hidden(client):
     assert learned["thinkpad"]["kept"] == 1 and learned["PC portables pros"]["points"] > 0
 
 
+def test_what_each_search_brings(client):
+    """Onglet Recherches : annonces trouvées par chacune, et combien sont à acheter ou à négocier."""
+    import asyncio
+
+    from dealsniper.config import data_dir
+    from dealsniper.db import Database
+    from dealsniper.models import Ad
+
+    c, _ = client
+    ads = (("Dell Latitude 7490", 3, 60, "analyzed"), ("Dell Latitude 5420", 4, 400, "analyzed"),
+           ("Écran Dell", 5, 9, "rejected"))
+    with Database(data_dir() / "dealsniper.db") as db:
+        for title, number, price, status in ads:
+            ad = Ad(title=title, url=f"https://www.ebay.fr/itm/10000000000{number}", source="ebay", price=price,
+                    query="dell latitude")
+            if status == "analyzed":
+                ad.analysis = {"score_rentabilite": 8, "valeur_revente_estimee": 200, "type_affaire": "revente_directe"}
+            asyncio.run(db.remember(ad, status))
+        asyncio.run(db.note_searches("ebay", ["dell latitude", "surface pro"]))
+    results = c.get("/api/searches/results").get_json()["results"]
+    assert {q: (r["ebay"]["found"], r["ebay"]["good"]) for q, r in results.items()} \
+        == {"dell latitude": (3, 1), "surface pro": (0, 0)}
+
+
 def test_site_health_records_and_clears_error(tmp_path):
     import asyncio
 

@@ -54,6 +54,10 @@ CREATE TABLE IF NOT EXISTS purchases (
 CREATE TABLE IF NOT EXISTS outbox (
     id INTEGER PRIMARY KEY AUTOINCREMENT, channel TEXT NOT NULL, payload TEXT NOT NULL, added_at TEXT NOT NULL
 );
+-- Recherches lancées : depuis quand on compte ce que chacune rapporte (onglet Recherches).
+CREATE TABLE IF NOT EXISTS searches (
+    site TEXT NOT NULL, query TEXT NOT NULL, since TEXT NOT NULL, last_at TEXT NOT NULL, PRIMARY KEY (site, query)
+);
 -- Petits états à garder d'un lancement à l'autre (dernier refus de Telegram…).
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
@@ -366,6 +370,22 @@ class Database:
         return sum(self._sql(f"SELECT COUNT(*) FROM seen WHERE {self._listed(only)}", (since, wanted))[0][0]
                    for wanted in ((status,) if status else ("analyzed", "rejected")))
 
+    async def note_searches(self, site: str, queries: Iterable[str]) -> None:
+        """Recherches qui viennent d'être lancées sur un site."""
+        now = _stamp()
+        await asyncio.to_thread(self._many, "INSERT INTO searches (site, query, since, last_at) VALUES (?,?,?,?) "
+                                "ON CONFLICT(site, query) DO UPDATE SET last_at = excluded.last_at",
+                                [(site, query, now, now) for query in queries])
+
+    def found_by_search(self, days: int = 30) -> list[tuple[str, str, int, str]]:
+        """(site, recherche, annonces trouvées, comptées depuis) de chaque recherche lancée depuis `days` jours."""
+        start = _stamp(-timedelta(days=days))
+        found = {(site, query): count for site, query, count in self._sql(
+            "SELECT site, json_extract(data, '$.query'), COUNT(*) FROM seen WHERE seen_at >= ? GROUP BY 1, 2",
+            (start,))}
+        return [(site, query, found.get((site, query), 0), max(since, start)) for site, query, since in
+                self._sql("SELECT site, query, since FROM searches WHERE last_at >= ?", (start,))]
+
     def ad_data(self, uid: str) -> dict | None:
         rows = self._sql("SELECT data FROM seen WHERE uid = ?", (uid,))
         return json.loads(rows[0][0] or "{}") if rows else None
@@ -538,6 +558,7 @@ class Database:
         await self._asql("DELETE FROM prices WHERE seen_at < ? AND site != 'vente'",
                          (_stamp(-timedelta(days=max(days, PRICE_DAYS))),))
         await self._asql("DELETE FROM ai_failures WHERE last_at < ?", (limit,))
+        await self._asql("DELETE FROM searches WHERE last_at < ?", (limit,))
 
     def reset(self) -> None:
         self._sql("DELETE FROM seen")

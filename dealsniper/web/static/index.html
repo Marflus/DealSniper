@@ -491,7 +491,10 @@
         <h1>Recherches</h1>
         <p>Ce que chaque site cherche.</p>
       </div>
-      <input id="search-filter" class="search slim" type="search" placeholder="🔍  Trouver une recherche…">
+      <div class="search-tools">
+        <input id="search-filter" class="search slim" type="search" placeholder="🔍  Trouver une recherche…">
+        <button type="button" class="chip" id="search-idle" hidden title="Lancées depuis au moins deux semaines sans rien trouver à acheter ni à négocier. En retirer allège chaque passage : moins de pages demandées aux sites, moins de blocages.">Sans bonne affaire <b></b></button>
+      </div>
       <div id="sites"></div>
     </section>
 

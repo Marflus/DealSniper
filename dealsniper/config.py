@@ -37,7 +37,7 @@ DESIRABLE_BRANDS = [
 ]
 
 # Recherches enregistrées (onglet « Enregistrées ») : plusieurs modèles lancés d'un coup, avec leurs critères.
-DEFAULT_SAVED_SEARCHES = [
+DEFAULT_SAVED_SEARCHES: list[dict[str, Any]] = [
     {"name": "Mini-PC home lab", "max_price": 200, "delivery": "ship",
      "queries": ["thinkcentre m920q", "thinkcentre m720q", "thinkcentre m920x", "elitedesk 800 g4 mini",
                  "elitedesk 800 g5 mini", "prodesk 600 g4 mini", "optiplex 7070 micro", "optiplex 7060 micro"],

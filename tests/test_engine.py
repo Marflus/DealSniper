@@ -970,3 +970,73 @@ def test_a_fault_read_in_the_description_stays_out_of_the_quote(monkeypatch, con
         return working
 
     assert asyncio.run(go()) == [[], []]
+
+
+# --- ce que rapporte chaque recherche -----------------------------------------------
+class TwoSearches(FakeSite):
+    """Deux annonces pour « ThinkPad », une pour « dell latitude », aucune pour « surface pro »."""
+    name = "ebay"
+    counted = (("ThinkPad", 2), ("dell  latitude", 1), ("surface pro", 0))
+
+    async def list_recent(self, http):
+        ads = await super().list_recent(http)
+        for query, found in self.counted:
+            self.report(query, found)
+        return ads
+
+
+@pytest.fixture
+def what_searches_bring(monkeypatch, config):
+    """Lance des passages ; renvoie (annonces trouvées par recherche, recherche de chaque annonce)."""
+    monkeypatch.setattr(engine.analyzer, "analyze", fake_analyze)
+
+    async def go(site, passes):
+        db = Database(data_dir() / "recherches.db")
+        async with client() as http:
+            for _ in range(passes):
+                await engine.Engine(config, db, http).process(site)
+        found = {query: count for _, query, count, _ in db.found_by_search()}
+        ads = {ad["title"]: ad["query"] for ad in db.search()}
+        db.close()
+        return found, ads
+
+    return lambda site, passes=1: asyncio.run(go(site(config), passes))
+
+
+def test_every_ad_remembers_the_search_that_found_it(what_searches_bring):
+    found, ads = what_searches_bring(TwoSearches, passes=2)  # une annonce déjà vue n'est pas recomptée
+    assert ads == {"ThinkPad T480 sans SSD": "thinkpad", "Canapé cuir": "thinkpad",
+                   "Dell Latitude 7490": "dell latitude"}
+    assert found == {"thinkpad": 2, "dell latitude": 1, "surface pro": 0}
+
+
+def test_the_same_words_for_parts_or_used_are_two_searches(what_searches_bring):
+    class ByCondition(TwoSearches):
+        counted = (("thinkpad", 1), ("thinkpad", 2))
+
+        def __init__(self, config):
+            super().__init__(config)
+            self.cfg["searches"] = [{"query": "thinkpad", "condition": "parts"}, {"query": "non lancée"},
+                                    {"query": "thinkpad", "condition": "used"}]
+
+    assert what_searches_bring(ByCondition)[0] == {"thinkpad (pour pièces)": 1, "thinkpad (occasion)": 2}
+
+
+def test_a_refused_search_did_not_find_nothing(what_searches_bring):
+    class Refused(TwoSearches):
+        counted = (("thinkpad", 3), ("dell latitude", 0))
+
+        async def list_recent(self, http):
+            ads = await super().list_recent(http)
+            self.problem = AccessDenied("HTTP 403")
+            return ads
+
+    assert what_searches_bring(Refused)[0] == {"thinkpad": 3}
+
+
+def test_a_site_that_counts_otherwise_is_left_alone(what_searches_bring):
+    class CountsEverything(TwoSearches):
+        counted = (("thinkpad", 50),)
+
+    found, ads = what_searches_bring(CountsEverything)
+    assert found == {} and set(ads.values()) == {""}
